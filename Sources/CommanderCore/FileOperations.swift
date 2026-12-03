@@ -5,6 +5,8 @@ public enum TransferKind: Sendable { case copy, move }
 public struct OperationReport: Sendable {
     public var completed: [URL] = []
     public var failures: [String] = []
+    public var skipped: [URL] = []
+    public var cancelled = false
     public init() {}
 }
 
@@ -49,24 +51,7 @@ public enum FileOperations {
     }
 
     public static func transfer(_ sources: [URL], to directory: URL, kind: TransferKind) -> OperationReport {
-        var report = OperationReport()
-        for source in sources {
-            do {
-                let target = directory.appendingPathComponent(source.lastPathComponent)
-                let resolvedSource = source.resolvingSymlinksInPath().standardizedFileURL.path
-                let resolvedTarget = target.resolvingSymlinksInPath().standardizedFileURL.path
-                guard resolvedSource != resolvedTarget, !resolvedTarget.hasPrefix(resolvedSource + "/") else {
-                    throw CommanderError.message("Nelze kopírovat ani přesouvat položku do sebe nebo její podsložky.")
-                }
-                try requireAvailable(target)
-                switch kind {
-                case .copy: try fm.copyItem(at: source, to: target)
-                case .move: try fm.moveItem(at: source, to: target)
-                }
-                report.completed.append(source)
-            } catch { report.failures.append("\(source.lastPathComponent): \(error.localizedDescription)") }
-        }
-        return report
+        transfer(sources, to: directory, kind: kind, collision: .fail)
     }
 
     public static func trash(_ sources: [URL]) -> OperationReport {

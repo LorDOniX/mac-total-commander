@@ -32,13 +32,13 @@ Skripty ukládají build a cache do `.build`. Pokud prostředí Codexu blokuje v
 - Přirozené řazení názvů, řazení podle typu, velikosti a data. Formát velikosti a data lze nastavit.
 - Výběr více souborů přes Cmd/Shift, vybrat vše a invertovat výběr v kontextové nabídce. Společná stavová lišta ukazuje výběr v aktivním panelu, součet velikostí souborů a volnou/celkovou kapacitu disku. Velikosti obsahu složek se zatím nepočítají.
 - Otevření souboru výchozí aplikací, náhled Quick Look, editace externí aplikací (výchozí TextEdit, vlastní editor v Nastavení).
-- Kopírování a přesun s předvyplněným cílem z druhého panelu, nová složka, nový prázdný soubor, přejmenování a přesun do Koše s potvrzením. Existující cíle se nepřepisují; u dávky se zobrazí dokončené položky a chyby.
+- Kopírování a přesun s předvyplněným cílem z druhého panelu, průběhem po bajtech, průměrnou rychlostí, odhadem času a tlačítkem Zastavit. Při shodě názvu lze pro celou dávku přeskočit existující nebo ponechat obě položky s číslovaným názvem. Stejný přenos používá vložení souborů ze schránky. Nová složka, nový prázdný soubor, přejmenování a přesun do Koše s potvrzením.
 - ZIP vybraných položek do druhého panelu, rozbalení ZIPu do nové složky v druhém panelu. Před rozbalením se kontrolují cesty a odmítají symbolické odkazy. Používají se systémové nástroje `zip`, `zipinfo` a `ditto`, bez shellové interpretace názvů.
 - Rekurzivní hledání podle části názvu, zastavení hledání, přechod do nalezené složky. Limit 2 000 výsledků, skryté soubory volitelně; balíčky aplikací a symbolické odkazy do složek se rekurzivně neprocházejí. Nepřístupné položky se hlásí počtem.
 - Prohození panelů, sjednocení cesty obou panelů, kopírování cest a ukázání ve Finderu.
 - Otevření vybrané složky v novém tabu nebo ve druhém panelu z nabídky Soubory a kontextové nabídky seznamu i ikon.
 - Obnova po aktivaci aplikace a po dokončení operace; ruční obnova F9.
-- Horní nabídky File, Mark, View, Go a Bookmarks podle dodaných předloh. Původní operace zůstávají v File → File operations, taby v Window a systémová úprava textu v Edit. Funkční a plánované položky rozlišuje [docs/MENU_PLAN.md](docs/MENU_PLAN.md); plánované položky jsou šedé a bez akce.
+- Horní nabídky File, Mark, View, Go a Bookmarks podle dodaných předloh. Původní operace zůstávají v File → File operations a taby v Window. Funkční a plánované položky rozlišuje [docs/MENU_PLAN.md](docs/MENU_PLAN.md); plánované položky jsou šedé a bez akce.
 - Označování maskou (`*`, `?`, alternativy přes `;`), podle přípony a mezerníkem, odznačení všeho. Kopírování souborů do systémové schránky a vložení do aktivní složky (také z/do Finderu), kopírování názvů a názvů bez přípony.
 - Vlastnosti vybrané položky, výběr aplikace pro otevření, otevření v obou panelech, historie a připojené svazky v Go, editor pořadí a obsahu záložek v Bookmarks.
 - Volitelné předřazení složek, zobrazení `..`, jeden/dva panely, sloupce velikosti/data/práv a automatické šířky. Horní, stavovou a spodní příkazovou lištu lze skrýt a znovu zobrazit v menu View.
@@ -86,7 +86,9 @@ Na Macu může být pro F-klávesy potřeba Fn, případně změna nastavení fu
 
 ## Omezení a další fáze
 
-Souborové operace běží na pozadí s indikátorem probíhající práce. Zatím chybí průběh v bajtech, pozastavení, přerušení kopírování a aplikační undo. Nepovedená kopie adresáře může zanechat částečný cílový adresář; aplikace chybu ohlásí. Přesun do Koše lze obnovit ve Finderu. Kolize se přeskočí s chybou; interaktivní nahrazování, slučování a automatické přejmenování patří do další fáze. U velkých složek může zobrazení všech metadat a ikon trvat déle.
+Přenosy běží na pozadí, vždy jedna dávka. Kopie vzniká v soukromé dočasné složce v cíli; dokončená položka se zveřejní atomicky bez přepsání existujícího cíle. Zastavení nebo chyba odstraní nedokončenou kopii, dokončené položky zůstávají. Pokud úklid selže, aplikace oznámí přesnou cestu. Přesun na stejném svazku je rychlé přejmenování, mezi svazky se nejprve dokončí kopie a teprve poté odstraní zdroj. Tlačítko Zastavit je dostupné i při skrytém stavovém řádku; běžné ukončení aplikace počká na zastavení a úklid přenosu. Nejde o ochranu před vynuceným ukončením, výpadkem napájení či odpojením disku.
+
+Objem a zbývající čas jsou odhady podle předem načteného obsahu, počítají logické bajty souborů; metadata a symbolické odkazy objem nezvyšují. U rychlého přesunu na jednom svazku nejde o rychlost čtení disku. Zdroj během kopírování neměňte. Systémová operace na nedostupném disku může zastavení zdržet. Fronta více dávek, pozastavení, nahrazení existujícího cíle, slučování složek a aplikační undo zatím chybí. Přesun do Koše lze obnovit ve Finderu. ZIP a rozbalení mají indikátor práce, ale nepoužívají zatím bajtový průběh ani zastavení. U velkých složek může načtení všech metadat a ikon trvat déle.
 
 ZIP nepodporuje hesla, ostatní formáty ani rozbalení archivů obsahujících symbolické odkazy. Archivy musí být důvěryhodné z hlediska objemu dat; zatím není limit rozbalené velikosti. Aplikace běží s oprávněními přihlášeného uživatele; chráněné složky podléhají systémovým oprávněním macOS. Oprávnění se neobcházejí.
 

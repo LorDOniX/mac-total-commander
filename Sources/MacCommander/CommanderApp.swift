@@ -11,6 +11,7 @@ struct CommanderApp: App {
         Window("Mac Commander", id: "commander") {
             CommanderView(model: model)
                 .frame(minWidth: 1050, minHeight: 620)
+                .onAppear { appDelegate.model = model }
         }
         .defaultSize(width: 1360, height: 840)
         .commands { CommanderCommands(model: model) }
@@ -19,10 +20,25 @@ struct CommanderApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var menuObserver: NSObjectProtocol?
+    weak var model: CommanderModel?
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let model, model.busy else { return .terminateNow }
+        if model.transferCancellation != nil {
+            model.terminateAfterTransfer = true
+            model.cancelTransfer()
+            return .terminateLater
+        }
+        model.message = "Počkejte na dokončení souborové operace."
+        return .terminateCancel
+    }
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
         DispatchQueue.main.async { CommanderMenuOrder.apply() }
+        menuObserver = NotificationCenter.default.addObserver(forName: NSMenu.didAddItemNotification, object: NSApp.mainMenu, queue: .main) { _ in
+            Task { @MainActor in CommanderMenuOrder.apply() }
+        }
     }
     func applicationDidBecomeActive(_ notification: Notification) { DispatchQueue.main.async { CommanderMenuOrder.apply() } }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

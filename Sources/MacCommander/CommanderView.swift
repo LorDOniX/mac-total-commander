@@ -19,6 +19,7 @@ struct CommanderView: View {
                 }
             }
             .padding(.horizontal, 4)
+            if let progress = model.transferProgress { TransferView(model: model, progress: progress) }
             if model.preferences.showStatusBar { statusBar }
             if model.preferences.showCommandBar { actionBar }
         }
@@ -170,6 +171,7 @@ struct CommanderView: View {
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
+        if model.handleTextShortcut(event) { return true }
         guard model.mainWindow != nil, event.window === model.mainWindow,
               NSApp.keyWindow?.sheets.isEmpty != false, !model.showSearch, model.previewURL == nil,
               NSApp.modalWindow == nil, !model.busy,

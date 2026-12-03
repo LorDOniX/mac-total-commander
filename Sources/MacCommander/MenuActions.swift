@@ -4,6 +4,39 @@ import CommanderCore
 enum ParentTarget { case current, other, both }
 
 @MainActor extension CommanderModel {
+    func handleTextShortcut(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard flags == .command || flags == [.command, .shift] else { return false }
+        let responder = event.window?.firstResponder
+        let editor = (responder as? NSTextView) ?? ((responder as? NSTextField)?.currentEditor() as? NSTextView)
+        guard let editor else { return false }
+        let key = event.charactersIgnoringModifiers?.lowercased()
+        if flags == [.command, .shift] {
+            guard key == "z" else { return false }
+            editor.undoManager?.redo()
+            return true
+        }
+        switch key {
+        case "a": editor.selectAll(nil)
+        case "c": editor.copy(nil)
+        case "v": editor.paste(nil)
+        case "x": editor.cut(nil)
+        case "z": editor.undoManager?.undo()
+        default: return false
+        }
+        return true
+    }
+
+    private var focusedTextEditor: NSTextView? {
+        let window = NSApp.modalWindow ?? NSApp.keyWindow
+        if let editor = window?.firstResponder as? NSTextView { return editor }
+        if let field = window?.firstResponder as? NSTextField {
+            if let editor = field.currentEditor() as? NSTextView { return editor }
+            field.selectText(nil)
+            return window?.firstResponder as? NSTextView
+        }
+        return nil
+    }
     var cursorEntry: FileEntry? {
         tab.visibleEntries.first { $0.url == tab.cursorURL } ?? selected.first
     }
@@ -15,7 +48,10 @@ enum ParentTarget { case current, other, both }
         else { openSelected() }
     }
 
-    func markAll() { tab.selection = Set(tab.visibleEntries.map(\.url)); tab.parentSelected = false }
+    func markAll() {
+        if let editor = focusedTextEditor { editor.selectAll(nil); return }
+        tab.selection = Set(tab.visibleEntries.map(\.url)); tab.parentSelected = false
+    }
     func unmarkAll() { tab.selection = []; tab.parentSelected = false }
     func invertSelection() { tab.selection = Set(tab.visibleEntries.map(\.url)).subtracting(tab.selection); tab.parentSelected = false }
 
@@ -47,7 +83,7 @@ enum ParentTarget { case current, other, both }
     }
 
     func copyFiles() {
-        if let editor = NSApp.keyWindow?.firstResponder as? NSTextView { editor.copy(nil); return }
+        if let editor = focusedTextEditor { editor.copy(nil); return }
         guard !selected.isEmpty else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects(selected.map { $0.url as NSURL })
@@ -59,12 +95,24 @@ enum ParentTarget { case current, other, both }
     }
 
     func pasteFiles() {
-        if let editor = NSApp.keyWindow?.firstResponder as? NSTextView { editor.paste(nil); return }
+        if let editor = focusedTextEditor { editor.paste(nil); return }
         guard !busy else { return }
         let sources = clipboardFiles()
         guard !sources.isEmpty else { message = "Ve schránce nejsou soubory."; return }
         let destination = tab.directory
-        run("Vložení souborů") { FileOperations.transfer(sources, to: destination, kind: .copy) }
+        var collision: TransferCollision = .skip
+        if sources.contains(where: { FileOperations.exists(destination.appendingPathComponent($0.lastPathComponent)) }) {
+            let alert = NSAlert()
+            alert.messageText = "V cíli už existují položky stejného názvu"
+            alert.informativeText = "Počet položek: \(sources.count)\nCíl: \(destination.path)\n\nVolba pro celou dávku při shodě názvu:"
+            alert.addButton(withTitle: "Přeskočit existující")
+            alert.addButton(withTitle: "Ponechat obě")
+            alert.addButton(withTitle: "Zrušit")
+            let response = alert.runModal()
+            guard response == .alertFirstButtonReturn || response == .alertSecondButtonReturn else { return }
+            collision = response == .alertFirstButtonReturn ? .skip : .keepBoth
+        }
+        startTransfer(sources, to: destination, kind: .copy, collision: collision)
     }
 
     func copyNames(baseName: Bool = false) {

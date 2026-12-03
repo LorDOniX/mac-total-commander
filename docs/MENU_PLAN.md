@@ -1,6 +1,6 @@
 # Horní nabídky podle předloh
 
-Nabídky **File, Mark, View, Go, Bookmarks** přebírají členění a názvy z dodaných obrázků. Původní souborové operace zůstávají v `File → File operations`, ovládání tabů je v `Window`. Standardní nabídka `Edit` zůstává kvůli systémovým textovým operacím. Dialogy a spodní příkazová lišta zůstávají česky.
+Nabídky **File, Mark, View, Go, Bookmarks** přebírají členění a názvy z dodaných obrázků. Původní souborové operace zůstávají v `File → File operations`, ovládání tabů je v `Window`. Kopírování, vložení a výběr všeho respektují zaměřené textové pole. Dialogy a spodní příkazová lišta zůstávají česky.
 
 Šedé plánované položky jsou zakázaná tlačítka s prázdnou akcí. Nic nespouštějí, nemění data a nemají aktivní klávesovou zkratku. Ostatní položky mohou být dočasně šedé také kvůli výběru (například rozbalení bez vybraného ZIPu).
 
@@ -9,7 +9,7 @@ Nabídky **File, Mark, View, Go, Bookmarks** přebírají členění a názvy z 
 | Nabídka | Implementováno |
 | --- | --- |
 | File | Nový tab/soubor/složka, otevření v aplikaci, otevření nativně přes macOS, výběr aplikace, nový tab/druhý panel/oba panely, Finder, hledání, ZIP, vlastnosti vybrané položky, původní operace F2–F9, zavření okna F10. |
-| Mark | Označit/odznačit mezerníkem, masky `*` a `?` a více masek přes `;`, označit vše, odznačit vše, podle přípony a inverze. Kopírování souborů, názvů, názvů bez přípony a celých cest. Vložení souborů do aktivní složky se stejnou ochranou proti přepsání jako F5. |
+| Mark | Označit/odznačit mezerníkem, masky `*` a `?` a více masek přes `;`, označit vše, odznačit vše, podle přípony a inverze. Kopírování souborů, názvů, názvů bez přípony a celých cest. Vložení souborů do aktivní složky se stejným průběhem a zastavením jako F5. Při kolizi lze pro celou dávku přeskočit nebo ponechat obě; cíle se nepřepisují. |
 | View | Prohození a sjednocení panelů, složky první, skryté soubory a nadřazený řádek, jeden/dva panely, seznam/ikony, řazení podle přípony/názvu/velikosti/data/práv vlastníka, obrácení pořadí, volitelné sloupce a automatická šířka, skrytí horní/stavové/příkazové lišty. |
 | Go | Historie zpět/vpřed, nadřazená složka v aktivním/druhém/obou panelech, kořen, domov, upravení cesty, rychlé seznamy historie/tabů/záložek a aktuálně připojené viditelné svazky. Názvy disků jsou načtené ze systému, nikoliv pevně opsané z obrázku. |
 | Bookmarks | Přidání existující složky zadáním cesty, editor s přidáním více složek, odebráním a změnou pořadí, otevření vybrané záložky a přímé položky uložených cest. Explore otevře tentýž přehled. |

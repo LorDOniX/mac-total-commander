@@ -66,3 +66,37 @@ V release aplikaci ověřeno:
 - Nepřipnutý testovací tab šel zavřít. Testovací oblíbená položka, připnutí i změněné cesty byly po ověření odstraněny nebo vráceny do původního stavu.
 
 Kontextové nabídky obsahují stejné akce pro otevření složky; jejich automatické ověření pravým kliknutím narazilo na timeout nástroje pro ovládání UI. Akce byly úspěšně ověřeny přes hlavní nabídku Soubory. Nedostupné disky a oblíbené cesty nebyly v této UI kontrole simulovány.
+
+## Horní nabídky a tlačítko F2 — 3. prosince 2026
+
+Všech **13 testů ve třech sadách prošlo**. Přibylo ověření masek včetně českých znaků v Unicode NFC/NFD, více přípon, literalů regulárních výrazů a názvů bez přípony a test vypnutí přednosti složek při řazení. Release sestavení dokončeno, podpis a Info.plist ověřeny.
+
+Na izolovaných souborech pod `.build` bylo v běžící aplikaci ověřeno:
+
+- Pořadí File → Mark → View → Go → Bookmarks; standardní Edit s nativními textovými příkazy zůstává vedle Window a Help. File, Mark, View a Go obsahují položky z předloh a neimplementované položky jsou zakázané.
+- Do dialogu masky šlo vložit `*.txt` přes schránku. Z dvojice `alpha.txt` / `beta.md` se označila jen první položka. Nativní Edit a směrování textových zkratek chrání zadávací pole i v modálních dialozích před souborovými příkazy.
+- Nové spodní tlačítko **Přejmenovat [F2]**, umístěné vedle **Náhled [F3]**, otevřelo přejmenování vybrané položky. Dialog byl zrušen.
+- Cmd+C a Cmd+V vložily vybraný soubor do jiné složky. Následná kontrola skutečného cíle potvrdila shodu všech 26 bajtů a nepřítomnost nevybraného `beta.md`.
+- Option+Enter zobrazilo cestu, typ, přesnou velikost, data, vlastníka, skupinu a práva vybraného souboru.
+- Single panel view skrylo neaktivní panel a opětovné přepnutí obnovilo dva panely.
+- Cmd+B přidalo testovací záložku; Cmd+Shift+B otevřelo editor. Výběr a odebrání testovací položky fungovaly.
+
+Testovací záložka a soubory byly odstraněny, původní cesty obou panelů obnoveny. Nevznikly změny uživatelských souborů. Síťové služby, aplikace třetích stran, kompletní kombinace voleb sloupců a všechny formy systémové schránky nebyly v této UI kontrole testovány. Plánované položky viz [MENU_PLAN.md](MENU_PLAN.md).
+
+## Přenosy s průběhem, zastavením a řešením kolizí — 3. prosince 2026
+
+`./scripts/test.sh --disable-sandbox`: všech **21 testů ve čtyřech sadách prošlo**. Osm nových testů pokrývá rekurzivní bajtový průběh, skryté soubory, zachování práv/data/xattr a relativních i neplatných symbolických odkazů, zastavení před začátkem i během zápisu, zachování dříve dokončené položky, úklid již dokončených adresářů s omezenými právy před zveřejněním, přeskočení/nekolizní číslování souborů a složek, kolizi vytvořenou jiným procesem až během kopírování, duplikaci ve stejné složce, ochranu před kopírováním do potomka a odmítnutí FIFO bez zablokování zbytku dávky.
+
+Release sestavení `./scripts/build-app.sh --build-system native --disable-sandbox` dokončeno. Lokální podpis, Info.plist a `git diff --check` prošly. Upozornění SwiftPM na zastarávající přepínač sestavovacího systému zůstává stejné jako při minulém sestavení.
+
+V běžící release aplikaci na izolovaných souborech v `.build` ověřeno:
+
+- F5 obsahuje cílovou cestu druhého panelu a volbu pro celou dávku. „Ponechat obě“ vytvořilo `alpha (2).txt` se stejnými 26 bajty jako zdroj; původní 16bajtový cíl zůstal beze změny.
+- Cmd+C / Cmd+V nabídlo řešení kolize a „Ponechat obě“ vytvořilo shodné `alpha (3).txt`.
+- F6 s volbou „Přeskočit existující“ ohlásilo jednu přeskočenou položku a zachovalo zdroj i existující cíl.
+- U složky se 16 000 soubory (69,1 MB logických dat) se zobrazil název právě kopírovaného souboru, bajtový průběh, průměrná rychlost a zbývající čas. Snímek potvrdil čitelnost panelu a rozvržení.
+- Se skrytým stavovým řádkem zůstalo tlačítko Zastavit dostupné. Zastavení během kopírování ohlásilo nula dokončených položek a nula chyb; cílová složka nebyla zveřejněna.
+- Při druhém kopírování stejné složky Cmd+Q ukončilo aplikaci po zastavení a úklidu. Aplikace byla následně znovu spuštěna.
+- Kontrola skutečných souborů po obou zastaveních potvrdila všech 16 000 zdrojových souborů, nepřítomnost cílové složky i dočasných `.commander-transfer-*` složek a shodu obou dokončených kopií malého souboru. Testovací data byla odstraněna, cesty obou panelů i stavová lišta vráceny do původního stavu.
+
+Přesun mezi různými svazky, plný disk, odpojení zařízení, síťový výpadek a vynucené ukončení procesu nebyly simulovány. Průběh počítá logické bajty; rychlý přesun na stejném svazku nevyjadřuje propustnost disku. Fronta více dávek, pozastavení, nahrazení a slučování zůstávají v plánu.

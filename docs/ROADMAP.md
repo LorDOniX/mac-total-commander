@@ -8,8 +8,8 @@ Základní funkce požadované v `prace.md` jsou implementované. Nad rámec zad
 
 ## Fáze 2 — pohodlná každodenní práce
 
-1. Fronta operací: průběh po bajtech, rychlost, odhad času, bezpečné přerušení a úklid částečných kopií.
-2. Řešení kolizí: přeskočit, nahradit, ponechat obě, použít volbu na zbytek dávky. Sloučení složek s přehledem změn před potvrzením.
+1. **Částečně hotovo:** kopírování, přesun a vložení ze schránky mají průběh po bajtech, průměrnou rychlost, odhad času, bezpečné zastavení a úklid částečných kopií. Dokončené položky se zveřejňují atomicky bez přepsání cíle; běžné ukončení aplikace počká na úklid. Zbývá fronta více dávek, pozastavení a rozšíření na archivy.
+2. **Částečně hotovo:** přeskočit nebo ponechat obě položky s číslováním; volba platí pro celou dávku, včetně složek. Existující cíle se nepřepisují ani při souběžném vzniku kolize. Zbývá nahrazení, rozhodování pro jednotlivé kolize a sloučení složek s přehledem změn před potvrzením.
 3. Automatická obnova pomocí sledování souborového systému, včetně odpojení disku a síťových výpadků.
 4. Přetahování souborů mezi panely a Finderem. **Hotovo:** kopírování/vložení souborů přes systémovou schránku, včetně kompatibility s Finderem; vložení kopíruje a nepřepisuje cíle.
 5. **Hotovo:** oblíbená místa, připnuté taby chráněné před zavřením, obnova pohledu a řazení pro každý tab. Oblíbené jsou dostupné v liště i nabídce míst a mají editor přidání/odebrání/pořadí. Navíc Cmd+L, Ctrl+Tab / Ctrl+Shift+Tab a otevření složky v novém tabu či druhém panelu. Přejmenování uživatelských názvů záložek nebo zamknutí cesty tabu zůstává na další rozšíření.

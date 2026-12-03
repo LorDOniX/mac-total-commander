@@ -184,6 +184,11 @@ final class CommanderModel {
     var pathFocusRequest = 0
     var busy = false
     var operationTitle = ""
+    var transferProgress: TransferProgress?
+    var transferStarted = Date()
+    var transferStopping = false
+    @ObservationIgnored var transferCancellation: TransferCancellation?
+    @ObservationIgnored var terminateAfterTransfer = false
     var message = "Připraveno"
     var alertMessage: String?
     var previewURL: URL?
@@ -301,10 +306,25 @@ final class CommanderModel {
         guard !busy, !selected.isEmpty else { return }
         let sources = selected.map(\.url)
         let title = kind == .copy ? "Kopírování" : "Přesun"
-        guard let path = prompt(title, detail: "Počet položek: \(sources.count). Cílová složka:", initial: other.current.directory.path, action: kind == .copy ? "Kopírovat" : "Přesunout") else { return }
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = "Počet položek: \(sources.count). Cílová složka:"
+        alert.addButton(withTitle: kind == .copy ? "Kopírovat" : "Přesunout")
+        alert.addButton(withTitle: "Zrušit")
+        let field = NSTextField(string: other.current.directory.path)
+        field.frame = NSRect(x: 0, y: 58, width: 440, height: 24)
+        let label = NSTextField(labelWithString: "Při shodě názvu (pro celou dávku):")
+        label.frame = NSRect(x: 0, y: 31, width: 440, height: 20)
+        let choice = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 440, height: 27))
+        choice.addItems(withTitles: ["Přeskočit existující", "Ponechat obě – přidat číslo do názvu"])
+        let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 440, height: 82))
+        for view in [field, label, choice] { accessory.addSubview(view) }
+        alert.accessoryView = accessory
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
         do {
-            let destination = try DirectoryReader.directory(at: path, relativeTo: other.current.directory)
-            run(title) { FileOperations.transfer(sources, to: destination, kind: kind) }
+            let destination = try DirectoryReader.directory(at: field.stringValue, relativeTo: other.current.directory)
+            startTransfer(sources, to: destination, kind: kind, collision: choice.indexOfSelectedItem == 0 ? .skip : .keepBoth)
         } catch { alertMessage = error.localizedDescription }
     }
 
