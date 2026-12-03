@@ -1,0 +1,243 @@
+import AppKit
+import CommanderCore
+import Quartz
+import SwiftUI
+
+struct CommanderView: View {
+    @Bindable var model: CommanderModel
+    @State private var keyMonitor: Any?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if model.preferences.showToolbar { header }
+            HSplitView {
+                if !model.singlePanel || model.activeLeft {
+                    FilePane(model: model, pane: model.left, isLeft: true).frame(minWidth: 460, maxHeight: .infinity)
+                }
+                if !model.singlePanel || !model.activeLeft {
+                    FilePane(model: model, pane: model.right, isLeft: false).frame(minWidth: 460, maxHeight: .infinity)
+                }
+            }
+            .padding(.horizontal, 4)
+            if model.preferences.showStatusBar { statusBar }
+            if model.preferences.showCommandBar { actionBar }
+        }
+        .background(CommanderStyle.chrome)
+        .preferredColorScheme(.light)
+        .navigationTitle(model.tab.directory.path)
+        .background(MainWindowReader(model: model, directory: model.tab.directory))
+        .onAppear {
+            model.refreshAll()
+            DispatchQueue.main.async { CommanderMenuOrder.apply() }
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                handleKey(event) ? nil : event
+            }
+        }
+        .onDisappear {
+            if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+            keyMonitor = nil
+        }
+        .onChange(of: model.session) { _, _ in model.saveSession() }
+        .onChange(of: model.preferences.showHidden) { _, _ in model.refreshAll() }
+        .onChange(of: model.preferences.foldersFirst) { _, _ in model.refreshAll() }
+        .onChange(of: model.preferences.showParent) { _, visible in
+            if !visible { for tab in model.left.tabs + model.right.tabs { tab.parentSelected = false } }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if !model.busy { model.refreshAll() }
+        }
+        .alert("Mac Commander", isPresented: Binding(get: { model.alertMessage != nil }, set: { if !$0 { model.alertMessage = nil } })) {
+            Button("OK") { model.alertMessage = nil }
+        } message: { Text(model.alertMessage ?? "") }
+        .sheet(isPresented: Binding(get: { model.previewURL != nil }, set: { if !$0 { model.previewURL = nil } })) {
+            if let url = model.previewURL { PreviewSheet(url: url) }
+        }
+        .sheet(isPresented: $model.showSearch) {
+            SearchView(root: model.tab.directory) { url in
+                model.tab.navigate(url.deletingLastPathComponent(), showHidden: model.preferences.showHidden)
+                model.showSearch = false
+            }
+        }
+        .sheet(isPresented: $model.showBookmarks) { BookmarksEditor(model: model) }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            CommanderToolGroup {
+                tool("rectangle.badge.plus", "Nový tab · ⌘T") { model.active.addTab(showHidden: model.preferences.showHidden) }
+                tool("externaldrive", "Stejná cesta ve druhém panelu · ⌘=", color: .gray) { model.syncOtherPanel() }
+            }
+            CommanderToolGroup {
+                tool("arrow.left.circle.fill", "Zpět", color: CommanderStyle.green, disabled: model.tab.back.isEmpty) { model.tab.goBack(showHidden: model.preferences.showHidden) }
+                tool("arrow.right.circle.fill", "Vpřed", color: CommanderStyle.green, disabled: model.tab.forward.isEmpty) { model.tab.goForward(showHidden: model.preferences.showHidden) }
+            }
+            CommanderToolGroup {
+                tool("arrow.up.circle.fill", "O úroveň výše · Backspace", color: CommanderStyle.green, disabled: model.tab.directory.path == "/") { model.tab.navigate(model.tab.directory.deletingLastPathComponent(), showHidden: model.preferences.showHidden) }
+                tool("house.fill", "Domovská složka", color: CommanderStyle.folder) { model.tab.navigate(FileManager.default.homeDirectoryForCurrentUser, showHidden: model.preferences.showHidden) }
+            }
+            CommanderToolGroup {
+                Menu { FavoritesMenuContents(model: model) } label: {
+                    Image(systemName: model.isCurrentFavorite ? "star.fill" : "star")
+                        .font(.system(size: 17)).foregroundStyle(CommanderStyle.folder).frame(width: 31, height: 25)
+                }.menuStyle(.borderlessButton).fixedSize().help("Oblíbené složky · ⌘D přidat/odebrat").accessibilityLabel("Oblíbené složky")
+            }
+            CommanderToolGroup {
+                tool("folder.badge.plus", "Nová složka · F7", color: CommanderStyle.folder, disabled: model.busy) { model.newItem(directory: true) }
+                tool("doc.badge.plus", "Nový soubor · ⌘N", disabled: model.busy) { model.newItem(directory: false) }
+            }
+            CommanderToolGroup {
+                tool("arrow.clockwise", "Obnovit · F9", color: CommanderStyle.green) { model.refreshAll() }
+                tool("arrow.left.arrow.right", "Prohodit panely · ⌘U", color: CommanderStyle.green) { model.swapPanels() }
+            }
+            CommanderToolGroup {
+                tool("shippingbox", "Zabalit ZIP do druhého panelu", color: CommanderStyle.folder, disabled: model.busy || model.selected.isEmpty) { model.zip() }
+                tool("shippingbox.and.arrow.backward", "Rozbalit ZIP do druhého panelu", color: CommanderStyle.folder, disabled: model.busy || model.selected.count != 1 || model.selected.first?.fileExtension != "zip") { model.unzip() }
+            }
+            CommanderToolGroup {
+                tool("binoculars.fill", "Hledat v podsložkách · ⌘⇧F", color: .gray) { model.showSearch = true }
+                tool("line.3.horizontal.decrease", "Filtrovat aktuální složku · ⌘F", color: .gray) { model.tab.filterVisible.toggle() }
+            }
+            CommanderToolGroup {
+                CommanderToolButton(icon: "eye", help: "Skryté soubory · ⌘⇧.", color: CommanderStyle.green, selected: model.preferences.showHidden) { model.preferences.showHidden.toggle() }
+                CommanderToolButton(icon: "list.bullet", help: "Seznam", selected: !model.tab.iconView) { model.tab.iconView = false }
+                CommanderToolButton(icon: "square.grid.2x2", help: "Ikony", selected: model.tab.iconView) { model.tab.iconView = true }
+            }
+            CommanderToolGroup {
+                tool("pencil", "Přejmenovat · F2", color: CommanderStyle.folder, disabled: model.busy || model.selected.count != 1) { model.rename() }
+                tool("doc.on.clipboard", "Kopírovat vybrané cesty · ⌘⇧C", disabled: model.selected.isEmpty) { model.copyPaths() }
+            }
+            CommanderToolGroup {
+                SettingsLink { Image(systemName: "gearshape.fill").font(.system(size: 17)).foregroundStyle(.gray).frame(width: 31, height: 25) }
+                    .buttonStyle(.plain).help("Nastavení").accessibilityLabel("Nastavení")
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10).frame(height: 36)
+    }
+
+    private func tool(_ icon: String, _ help: String, color: Color = CommanderStyle.blue, disabled: Bool = false, action: @escaping () -> Void) -> some View {
+        CommanderToolButton(icon: icon, help: help, color: color, disabled: disabled, action: action)
+    }
+
+    private var statusBar: some View {
+        HStack(spacing: 8) {
+            if model.busy { ProgressView().controlSize(.small) }
+            Text("\(model.selected.count) z \(model.tab.visibleEntries.count) vybráno" + (model.selected.count == 1 ? " – \(model.selected[0].name)" : ""))
+                .lineLimit(1).fontWeight(.medium)
+            if model.selected.contains(where: { !$0.isDirectory }) {
+                Text("· \(DisplayFormat.size(model.selected.filter { !$0.isDirectory }.reduce(0) { $0 + $1.size }, exact: model.preferences.exactSizes))")
+                    .help("Součet velikostí vybraných souborů bez obsahu složek.")
+            }
+            if model.busy || model.message != "Připraveno" {
+                Text("· \(model.message)").foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            if let values = try? model.tab.directory.resourceValues(forKeys: [.volumeAvailableCapacityKey, .volumeTotalCapacityKey]),
+               let free = values.volumeAvailableCapacity, let total = values.volumeTotalCapacity {
+                Text("Volno: \(DisplayFormat.size(Int64(free), exact: false)) / \(DisplayFormat.size(Int64(total), exact: false))")
+                    .monospacedDigit().padding(.horizontal, 5).frame(height: 23)
+                    .background(alignment: .leading) {
+                        GeometryReader { proxy in
+                            Color(red: 0.98, green: 0.76, blue: 0.23).frame(width: proxy.size.width * CGFloat(free) / CGFloat(max(total, 1)))
+                        }
+                    }
+                    .background(Color(white: 0.88)).overlay(Rectangle().strokeBorder(CommanderStyle.border))
+            }
+        }.font(.system(size: 12)).padding(.horizontal, 5).frame(height: 30)
+    }
+
+    private var actionBar: some View {
+        HStack(spacing: 7) {
+            action("F2", "Přejmenovat", "pencil", enabled: model.selected.count == 1, perform: model.rename)
+            action("F3", "Náhled", "eye", enabled: !model.selected.isEmpty, perform: model.preview)
+            action("F4", "Upravit", "square.and.pencil", enabled: !model.selected.isEmpty, perform: model.edit)
+            action("F5", "Kopírovat", "doc.on.doc", enabled: !model.selected.isEmpty) { model.transfer(.copy) }
+            action("F6", "Přesunout", "arrow.right.square", enabled: !model.selected.isEmpty) { model.transfer(.move) }
+            action("F7", "Složka", "folder.badge.plus") { model.newItem(directory: true) }
+            action("F8", "Do Koše", "trash", enabled: !model.selected.isEmpty, perform: model.trash)
+            action("F9", "Obnovit", "arrow.clockwise", perform: model.refreshAll)
+        }
+        .padding(.horizontal, 8).padding(.bottom, 7).disabled(model.busy)
+    }
+
+    private func action(_ key: String, _ title: String, _ icon: String, enabled: Bool = true, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            HStack(spacing: 7) {
+                Image(systemName: icon).foregroundStyle(key == "F8" ? Color.red.opacity(0.7) : CommanderStyle.blue)
+                Text("\(title) [\(key)]").font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85)
+            }.opacity(enabled ? 1 : 0.4)
+        }.buttonStyle(CommanderActionStyle()).disabled(!enabled)
+    }
+
+    private func handleKey(_ event: NSEvent) -> Bool {
+        guard model.mainWindow != nil, event.window === model.mainWindow,
+              NSApp.keyWindow?.sheets.isEmpty != false, !model.showSearch, model.previewURL == nil,
+              NSApp.modalWindow == nil, !model.busy,
+              !(NSApp.keyWindow?.firstResponder is NSTextView) else { return false }
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard flags.isEmpty else { return false }
+        switch event.keyCode {
+        case 120: model.rename()
+        case 99: model.preview()
+        case 118: model.edit()
+        case 96: model.transfer(.copy)
+        case 97: model.transfer(.move)
+        case 98: model.newItem(directory: true)
+        case 100: model.trash()
+        case 101: model.refreshAll()
+        case 48: model.switchPanel()
+        case 36, 76:
+            if model.tab.parentSelected && model.preferences.showParent { model.tab.navigate(model.tab.directory.deletingLastPathComponent(), showHidden: model.preferences.showHidden) }
+            else { model.openSelected() }
+        case 51: model.tab.navigate(model.tab.directory.deletingLastPathComponent(), showHidden: model.preferences.showHidden)
+        case 49: model.toggleMark()
+        case 109: model.closeMainWindow()
+        default: return false
+        }
+        return true
+    }
+}
+
+private struct MainWindowReader: NSViewRepresentable {
+    let model: CommanderModel
+    let directory: URL
+    func makeNSView(context: Context) -> WindowProbe {
+        let view = WindowProbe()
+        view.onAttach = { model.mainWindow = $0; $0?.representedURL = directory }
+        return view
+    }
+    func updateNSView(_ view: WindowProbe, context: Context) { view.window?.representedURL = directory }
+}
+
+private final class WindowProbe: NSView {
+    var onAttach: ((NSWindow?) -> Void)?
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); onAttach?(window) }
+}
+
+struct PreviewSheet: View {
+    let url: URL
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(url.lastPathComponent).font(.headline)
+                Spacer()
+                Button("Otevřít") { NSWorkspace.shared.open(url) }
+                Button("Zavřít") { dismiss() }.keyboardShortcut(.cancelAction)
+            }.padding()
+            Divider()
+            QuickLookPreview(url: url)
+        }.frame(width: 850, height: 640)
+    }
+}
+
+struct QuickLookPreview: NSViewRepresentable {
+    let url: URL
+    func makeNSView(context: Context) -> QLPreviewView {
+        let view = QLPreviewView(frame: .zero, style: .normal)!
+        view.autostarts = true
+        view.previewItem = url as NSURL
+        return view
+    }
+    func updateNSView(_ view: QLPreviewView, context: Context) { view.previewItem = url as NSURL }
+}

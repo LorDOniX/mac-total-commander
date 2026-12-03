@@ -1,0 +1,51 @@
+import AppKit
+import CommanderCore
+import SwiftUI
+
+@main
+struct CommanderApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @State private var model = CommanderModel()
+
+    var body: some Scene {
+        Window("Mac Commander", id: "commander") {
+            CommanderView(model: model)
+                .frame(minWidth: 1050, minHeight: 620)
+        }
+        .defaultSize(width: 1360, height: 840)
+        .commands { CommanderCommands(model: model) }
+        Settings { PreferencesView(preferences: model.preferences, chooseEditor: model.chooseEditor) }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApplication.shared.setActivationPolicy(.regular)
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        DispatchQueue.main.async { CommanderMenuOrder.apply() }
+    }
+    func applicationDidBecomeActive(_ notification: Notification) { DispatchQueue.main.async { CommanderMenuOrder.apply() } }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+struct PreferencesView: View {
+    @Bindable var preferences: Preferences
+    let chooseEditor: () -> Void
+
+    var body: some View {
+        Form {
+            Toggle("Zobrazovat skryté soubory", isOn: $preferences.showHidden)
+            Toggle("Velikosti přesně v bajtech", isOn: $preferences.exactSizes)
+            Toggle("Datum ve formátu RRRR-MM-DD HH:mm", isOn: $preferences.isoDates)
+            LabeledContent("Editor pro F4") {
+                VStack(alignment: .trailing) {
+                    Text(URL(fileURLWithPath: preferences.editorPath).lastPathComponent)
+                    Button("Vybrat aplikaci…", action: chooseEditor)
+                }
+            }
+            Text("Nastavení i otevřené složky se ukládají automaticky.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .formStyle(.grouped).frame(width: 490, height: 280)
+    }
+}

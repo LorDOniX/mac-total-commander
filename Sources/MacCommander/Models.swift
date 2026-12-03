@@ -1,0 +1,414 @@
+import AppKit
+import CommanderCore
+import Observation
+import SwiftUI
+
+@MainActor @Observable
+final class Preferences {
+    var showHidden: Bool { didSet { defaults.set(showHidden, forKey: "showHidden") } }
+    var exactSizes: Bool { didSet { defaults.set(exactSizes, forKey: "exactSizes") } }
+    var isoDates: Bool { didSet { defaults.set(isoDates, forKey: "isoDates") } }
+    var editorPath: String { didSet { defaults.set(editorPath, forKey: "editorPath") } }
+    var favoritePaths: [String] { didSet { defaults.set(favoritePaths, forKey: "favoritePaths") } }
+    var foldersFirst: Bool { didSet { defaults.set(foldersFirst, forKey: "foldersFirst") } }
+    var showParent: Bool { didSet { defaults.set(showParent, forKey: "showParent") } }
+    var showToolbar: Bool { didSet { defaults.set(showToolbar, forKey: "showToolbar") } }
+    var showStatusBar: Bool { didSet { defaults.set(showStatusBar, forKey: "showStatusBar") } }
+    var showCommandBar: Bool { didSet { defaults.set(showCommandBar, forKey: "showCommandBar") } }
+    var autoSizeColumns: Bool { didSet { defaults.set(autoSizeColumns, forKey: "autoSizeColumns") } }
+    var hiddenColumns: [String] { didSet { defaults.set(hiddenColumns, forKey: "hiddenColumns") } }
+    private let defaults = UserDefaults.standard
+
+    init() {
+        showHidden = UserDefaults.standard.bool(forKey: "showHidden")
+        exactSizes = UserDefaults.standard.bool(forKey: "exactSizes")
+        isoDates = UserDefaults.standard.bool(forKey: "isoDates")
+        editorPath = UserDefaults.standard.string(forKey: "editorPath") ?? "/System/Applications/TextEdit.app"
+        favoritePaths = UserDefaults.standard.stringArray(forKey: "favoritePaths") ?? []
+        foldersFirst = UserDefaults.standard.object(forKey: "foldersFirst") as? Bool ?? true
+        showParent = UserDefaults.standard.object(forKey: "showParent") as? Bool ?? true
+        showToolbar = UserDefaults.standard.object(forKey: "showToolbar") as? Bool ?? true
+        showStatusBar = UserDefaults.standard.object(forKey: "showStatusBar") as? Bool ?? true
+        showCommandBar = UserDefaults.standard.object(forKey: "showCommandBar") as? Bool ?? true
+        autoSizeColumns = UserDefaults.standard.object(forKey: "autoSizeColumns") as? Bool ?? true
+        hiddenColumns = UserDefaults.standard.stringArray(forKey: "hiddenColumns") ?? []
+    }
+}
+
+@MainActor @Observable
+final class FolderTab: Identifiable {
+    let id = UUID()
+    var directory: URL
+    var entries: [FileEntry] = []
+    var selection: Set<URL> = []
+    var query = ""
+    var filterVisible = false
+    var parentSelected = false
+    var sort: SortField = .name
+    var ascending = true
+    var iconView = false
+    var pinned = false
+    var foldersFirst = true
+    var cursorURL: URL?
+    var loading = false
+    var error: String?
+    var back: [URL] = []
+    var forward: [URL] = []
+    private var generation = UUID()
+
+    init(directory: URL) {
+        self.directory = directory
+        parentSelected = directory.path != "/"
+    }
+
+    var visibleEntries: [FileEntry] {
+        DirectoryReader.sorted(entries.filter { query.isEmpty || $0.name.localizedStandardContains(query) }, by: sort, ascending: ascending, foldersFirst: foldersFirst)
+    }
+
+    var selectedEntries: [FileEntry] { visibleEntries.filter { selection.contains($0.url) } }
+
+    var presentation: TabPresentation {
+        get { TabPresentation(sort: sort, ascending: ascending, iconView: iconView, pinned: pinned) }
+        set { sort = newValue.sort; ascending = newValue.ascending; iconView = newValue.iconView; pinned = newValue.pinned }
+    }
+
+    func refresh(showHidden: Bool) {
+        let token = UUID()
+        generation = token
+        loading = true
+        let location = directory
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try DirectoryReader.read(location, showHidden: showHidden) }
+            }.value
+            guard generation == token else { return }
+            loading = false
+            switch result {
+            case .success(let files):
+                entries = files
+                selection.formIntersection(Set(visibleEntries.map(\.url)))
+                error = nil
+            case .failure(let failure):
+                entries = []
+                selection = []
+                error = failure.localizedDescription
+            }
+        }
+    }
+
+    func navigate(_ url: URL, showHidden: Bool, recordHistory: Bool = true) {
+        if recordHistory && directory != url {
+            back.append(directory)
+            forward = []
+        }
+        directory = url.standardizedFileURL
+        query = ""
+        selection = []
+        cursorURL = nil
+        parentSelected = directory.path != "/"
+        entries = []
+        refresh(showHidden: showHidden)
+    }
+
+    func goBack(showHidden: Bool) {
+        guard let previous = back.popLast() else { return }
+        forward.append(directory)
+        navigate(previous, showHidden: showHidden, recordHistory: false)
+    }
+
+    func goForward(showHidden: Bool) {
+        guard let next = forward.popLast() else { return }
+        back.append(directory)
+        navigate(next, showHidden: showHidden, recordHistory: false)
+    }
+
+    func setSort(_ field: SortField) {
+        if sort == field { ascending.toggle() } else { sort = field; ascending = true }
+    }
+}
+
+@MainActor @Observable
+final class PaneState {
+    var tabs: [FolderTab]
+    var selectedID: UUID
+    var current: FolderTab { tabs.first { $0.id == selectedID } ?? tabs[0] }
+
+    init(paths: [String]) {
+        let initialTabs = (paths.isEmpty ? [FileManager.default.homeDirectoryForCurrentUser.path] : paths).map {
+            let location = URL(fileURLWithPath: $0)
+            return FolderTab(directory: (try? DirectoryReader.directory(at: location.path, relativeTo: location)) ?? FileManager.default.homeDirectoryForCurrentUser)
+        }
+        tabs = initialTabs
+        selectedID = initialTabs[0].id
+    }
+
+    func addTab(showHidden: Bool, url: URL? = nil) {
+        let tab = FolderTab(directory: url ?? current.directory)
+        tab.presentation = current.presentation
+        tab.pinned = false
+        tab.foldersFirst = current.foldersFirst
+        tabs.append(tab)
+        selectedID = tab.id
+        tab.refresh(showHidden: showHidden)
+    }
+
+    func closeTab(_ id: UUID) {
+        guard tabs.count > 1, let index = tabs.firstIndex(where: { $0.id == id }), !tabs[index].pinned else { return }
+        tabs.remove(at: index)
+        if selectedID == id { selectedID = tabs[min(index, tabs.count - 1)].id }
+    }
+
+    func cycleTab(_ direction: Int) {
+        let index = tabs.firstIndex { $0.id == selectedID } ?? 0
+        selectedID = tabs[(index + direction % tabs.count + tabs.count) % tabs.count].id
+    }
+
+    func closeOtherTabs(keeping id: UUID) {
+        guard tabs.contains(where: { $0.id == id }) else { return }
+        tabs.removeAll { $0.id != id && !$0.pinned }
+        selectedID = id
+    }
+
+    func restorePresentations(_ presentations: [TabPresentation]?) {
+        for (tab, presentation) in zip(tabs, presentations ?? []) { tab.presentation = presentation }
+    }
+}
+
+@MainActor @Observable
+final class CommanderModel {
+    @ObservationIgnored weak var mainWindow: NSWindow?
+    var left: PaneState
+    var right: PaneState
+    var activeLeft = true
+    var focusRequest = 0
+    var pathFocusRequest = 0
+    var busy = false
+    var operationTitle = ""
+    var message = "Připraveno"
+    var alertMessage: String?
+    var previewURL: URL?
+    var showSearch = false
+    var showBookmarks = false
+    var singlePanel = false
+    var preferences = Preferences()
+    var active: PaneState { activeLeft ? left : right }
+    var other: PaneState { activeLeft ? right : left }
+    var tab: FolderTab { active.current }
+    var selected: [FileEntry] { tab.selectedEntries }
+
+    var session: SavedSession {
+        SavedSession(left: left.tabs.map { $0.directory.path }, right: right.tabs.map { $0.directory.path },
+                     leftIndex: left.tabs.firstIndex { $0.id == left.selectedID } ?? 0,
+                     rightIndex: right.tabs.firstIndex { $0.id == right.selectedID } ?? 0,
+                     leftViews: left.tabs.map(\.presentation), rightViews: right.tabs.map(\.presentation), activeLeft: activeLeft)
+    }
+
+    init() {
+        let saved = UserDefaults.standard.data(forKey: "session").flatMap { try? JSONDecoder().decode(SavedSession.self, from: $0) }
+        left = PaneState(paths: saved?.left ?? [])
+        right = PaneState(paths: saved?.right ?? [])
+        if let saved {
+            left.restorePresentations(saved.leftViews)
+            right.restorePresentations(saved.rightViews)
+            activeLeft = saved.activeLeft ?? true
+            left.selectedID = left.tabs[min(max(saved.leftIndex, 0), left.tabs.count - 1)].id
+            right.selectedID = right.tabs[min(max(saved.rightIndex, 0), right.tabs.count - 1)].id
+        }
+    }
+
+    func saveSession() {
+        if let data = try? JSONEncoder().encode(session) { UserDefaults.standard.set(data, forKey: "session") }
+    }
+
+    func refreshAll() {
+        for folder in left.tabs + right.tabs {
+            folder.foldersFirst = preferences.foldersFirst
+            folder.refresh(showHidden: preferences.showHidden)
+        }
+    }
+
+    func open(_ item: FileEntry, in folder: FolderTab? = nil) {
+        if item.isDirectory {
+            (folder ?? tab).navigate(item.url, showHidden: preferences.showHidden)
+        } else if !NSWorkspace.shared.open(item.url) {
+            alertMessage = "Soubor se nepodařilo otevřít: \(item.name)"
+        }
+    }
+
+    func openSelected() { if let item = selected.first { open(item) } }
+
+    func preview() {
+        guard let item = selected.first else { message = "Vyberte položku pro náhled."; return }
+        previewURL = item.url
+    }
+
+    func edit() {
+        let files = selected.filter { !$0.isDirectory }.map(\.url)
+        guard !files.isEmpty else { message = "Vyberte soubor k úpravě."; return }
+        let editor = URL(fileURLWithPath: preferences.editorPath)
+        NSWorkspace.shared.open(files, withApplicationAt: editor, configuration: .init()) { _, error in
+            if let error { Task { @MainActor in self.alertMessage = error.localizedDescription } }
+        }
+    }
+
+    func prompt(_ title: String, detail: String, initial: String, action: String) -> String? {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        alert.addButton(withTitle: action)
+        alert.addButton(withTitle: "Zrušit")
+        let field = NSTextField(string: initial)
+        field.frame = NSRect(x: 0, y: 0, width: 420, height: 24)
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        return alert.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
+    }
+
+    func confirm(_ title: String, detail: String, action: String, destructive: Bool = false) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        alert.alertStyle = destructive ? .warning : .informational
+        alert.addButton(withTitle: action)
+        alert.addButton(withTitle: "Zrušit")
+        if destructive { alert.buttons[0].hasDestructiveAction = true }
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    func run(_ title: String, work: @escaping @Sendable () throws -> OperationReport) {
+        guard !busy else { return }
+        busy = true
+        operationTitle = title
+        message = title
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { Result { try work() } }.value
+            busy = false
+            refreshAll()
+            switch result {
+            case .success(let report):
+                message = "\(title): hotovo (\(report.completed.count))"
+                if !report.failures.isEmpty {
+                    alertMessage = "Dokončeno: \(report.completed.count). Chyby: \(report.failures.count).\n\n" + report.failures.joined(separator: "\n")
+                }
+            case .failure(let error):
+                message = "Operace selhala"
+                alertMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func transfer(_ kind: TransferKind) {
+        guard !busy, !selected.isEmpty else { return }
+        let sources = selected.map(\.url)
+        let title = kind == .copy ? "Kopírování" : "Přesun"
+        guard let path = prompt(title, detail: "Počet položek: \(sources.count). Cílová složka:", initial: other.current.directory.path, action: kind == .copy ? "Kopírovat" : "Přesunout") else { return }
+        do {
+            let destination = try DirectoryReader.directory(at: path, relativeTo: other.current.directory)
+            run(title) { FileOperations.transfer(sources, to: destination, kind: kind) }
+        } catch { alertMessage = error.localizedDescription }
+    }
+
+    func newItem(directory: Bool) {
+        guard !busy else { return }
+        let location = tab.directory
+        let title = directory ? "Nová složka" : "Nový soubor"
+        guard let name = prompt(title, detail: location.path, initial: "", action: "Vytvořit") else { return }
+        run(title) {
+            if directory { try FileOperations.createDirectory(named: name, in: location) }
+            else { try FileOperations.createFile(named: name, in: location) }
+            var report = OperationReport(); report.completed = [location.appendingPathComponent(name)]; return report
+        }
+    }
+
+    func rename() {
+        guard !busy, selected.count == 1, let item = selected.first,
+              let name = prompt("Přejmenovat", detail: item.url.path, initial: item.name, action: "Přejmenovat") else { return }
+        run("Přejmenování") {
+            try FileOperations.rename(item.url, to: name)
+            var report = OperationReport(); report.completed = [item.url]; return report
+        }
+    }
+
+    func trash() {
+        guard !busy, !selected.isEmpty else { return }
+        let sources = selected.map(\.url)
+        guard confirm("Přesunout do Koše?", detail: "Vybrané položky: \(sources.count)\n\n" + sources.prefix(8).map(\.lastPathComponent).joined(separator: "\n"), action: "Do Koše", destructive: true) else { return }
+        run("Přesun do Koše") { FileOperations.trash(sources) }
+    }
+
+    func zip() {
+        guard !busy, !selected.isEmpty else { return }
+        let sources = selected.map(\.url)
+        let destination = other.current.directory
+        let suggestion = sources.count == 1 ? sources[0].deletingPathExtension().lastPathComponent + ".zip" : "Archiv.zip"
+        guard let name = prompt("Vytvořit ZIP", detail: "Cílová složka: \(destination.path)", initial: suggestion, action: "Zabalit") else { return }
+        run("Vytvoření ZIP") {
+            try FileOperations.validateName(name)
+            let target = destination.appendingPathComponent(name.hasSuffix(".zip") ? name : name + ".zip")
+            try FileOperations.zip(sources, to: target)
+            var report = OperationReport(); report.completed = [target]; return report
+        }
+    }
+
+    func unzip() {
+        guard !busy, selected.count == 1, let item = selected.first, item.fileExtension == "zip" else {
+            message = "Vyberte jeden ZIP archiv."; return
+        }
+        let destination = other.current.directory
+        guard let name = prompt("Rozbalit ZIP", detail: "Nová složka v: \(destination.path)", initial: item.url.deletingPathExtension().lastPathComponent, action: "Rozbalit") else { return }
+        run("Rozbalení ZIP") {
+            try FileOperations.validateName(name)
+            let target = destination.appendingPathComponent(name)
+            try FileOperations.unzip(item.url, to: target)
+            var report = OperationReport(); report.completed = [target]; return report
+        }
+    }
+
+    func copyPaths() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(selected.map { $0.url.path }.joined(separator: "\n"), forType: .string)
+        message = "Cesty zkopírovány"
+    }
+
+    var isCurrentFavorite: Bool { preferences.favoritePaths.contains(tab.directory.path) }
+
+    func toggleFavorite(_ directory: URL? = nil) {
+        let path = (directory ?? tab.directory).standardizedFileURL.path
+        if preferences.favoritePaths.contains(path) { preferences.favoritePaths.removeAll { $0 == path } }
+        else { preferences.favoritePaths.append(path) }
+    }
+
+    func openFavorite(_ path: String, in folder: FolderTab? = nil) {
+        let target = folder ?? tab
+        do { target.navigate(try DirectoryReader.directory(at: path, relativeTo: target.directory), showHidden: preferences.showHidden) }
+        catch { alertMessage = error.localizedDescription }
+    }
+
+    func openSelectedFolder(inNewTab: Bool) {
+        guard selected.count == 1, let item = selected.first, item.isDirectory else { return }
+        if inNewTab { active.addTab(showHidden: preferences.showHidden, url: item.url); focusRequest += 1 }
+        else { other.current.navigate(item.url, showHidden: preferences.showHidden) }
+    }
+
+    func cycleTab(_ direction: Int) { active.cycleTab(direction); focusRequest += 1 }
+
+    func closeActiveTab() {
+        guard !tab.pinned else { message = "Připnutý tab nejprve odepněte."; return }
+        guard active.tabs.count > 1 else { return }
+        active.closeTab(tab.id)
+        focusRequest += 1
+    }
+
+    func chooseEditor() {
+        let panel = NSOpenPanel()
+        panel.title = "Vyberte aplikaci pro F4"
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url { preferences.editorPath = url.path }
+    }
+
+    func syncOtherPanel() { other.current.navigate(tab.directory, showHidden: preferences.showHidden) }
+    func switchPanel() { activeLeft.toggle(); focusRequest += 1 }
+    func swapPanels() { let temporary = left; left = right; right = temporary; activeLeft.toggle() }
+}

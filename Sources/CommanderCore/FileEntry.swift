@@ -1,0 +1,99 @@
+import Foundation
+
+public struct FileEntry: Identifiable, Hashable, Sendable {
+    public var id: URL { url }
+    public let url: URL
+    public let name: String
+    public let isDirectory: Bool
+    public let isSymbolicLink: Bool
+    public let size: Int64
+    public let modified: Date
+    public let ownerPermissions: String
+    public var fileExtension: String { url.pathExtension.lowercased() }
+
+    public init(url: URL) throws {
+        let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey])
+        self.url = url
+        name = url.lastPathComponent
+        isDirectory = values.isDirectory ?? false
+        isSymbolicLink = values.isSymbolicLink ?? false
+        size = Int64(values.fileSize ?? 0)
+        modified = values.contentModificationDate ?? .distantPast
+        if let mode = (try? FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions]) as? NSNumber {
+            let bits = mode.intValue
+            ownerPermissions = (isSymbolicLink ? "l" : (isDirectory ? "d" : "-")) +
+                (bits & 0o400 != 0 ? "r" : "-") + (bits & 0o200 != 0 ? "w" : "-") + (bits & 0o100 != 0 ? "x" : "-")
+        } else { ownerPermissions = "—" }
+    }
+}
+
+public enum SortField: String, CaseIterable, Codable, Sendable {
+    case name, size, modified, fileExtension, permissions
+    public var title: String {
+        switch self {
+        case .name: "Název"
+        case .size: "Velikost"
+        case .modified: "Změněno"
+        case .fileExtension: "Typ"
+        case .permissions: "Práva"
+        }
+    }
+}
+
+public enum DirectoryReader {
+    public static func read(_ directory: URL, showHidden: Bool) throws -> [FileEntry] {
+        let urls = try FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey],
+            options: showHidden ? [] : [.skipsHiddenFiles]
+        )
+        return try urls.map(FileEntry.init)
+    }
+
+    public static func sorted(_ entries: [FileEntry], by field: SortField, ascending: Bool, foldersFirst: Bool = true) -> [FileEntry] {
+        entries.sorted { lhs, rhs in
+            if foldersFirst && lhs.isDirectory != rhs.isDirectory { return lhs.isDirectory }
+            let result: ComparisonResult
+            switch field {
+            case .name: result = lhs.name.localizedStandardCompare(rhs.name)
+            case .size: result = lhs.size == rhs.size ? .orderedSame : (lhs.size < rhs.size ? .orderedAscending : .orderedDescending)
+            case .modified: result = lhs.modified.compare(rhs.modified)
+            case .fileExtension: result = lhs.fileExtension.localizedStandardCompare(rhs.fileExtension)
+            case .permissions: result = lhs.ownerPermissions.compare(rhs.ownerPermissions)
+            }
+            let stable = result == .orderedSame ? lhs.name.localizedStandardCompare(rhs.name) : result
+            return ascending ? stable == .orderedAscending : stable == .orderedDescending
+        }
+    }
+
+    public static func directory(at path: String, relativeTo base: URL) throws -> URL {
+        let expanded = (path as NSString).expandingTildeInPath
+        let url = expanded.hasPrefix("/") ? URL(fileURLWithPath: expanded) : base.appendingPathComponent(expanded)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            throw CommanderError.message("Složka neexistuje: \(url.path)")
+        }
+        return url.standardizedFileURL
+    }
+}
+
+public enum CommanderError: LocalizedError {
+    case message(String)
+    public var errorDescription: String? {
+        switch self { case .message(let text): text }
+    }
+}
+
+public enum DisplayFormat {
+    public static func size(_ bytes: Int64, exact: Bool) -> String {
+        exact ? bytes.formatted(.number.locale(Locale(identifier: "cs_CZ"))) + " B" :
+            ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    public static func date(_ date: Date, iso: Bool) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "cs_CZ")
+        formatter.dateFormat = iso ? "yyyy-MM-dd HH:mm" : "dd. MM. yyyy HH:mm"
+        return formatter.string(from: date)
+    }
+}
