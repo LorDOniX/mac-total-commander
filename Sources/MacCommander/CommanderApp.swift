@@ -26,7 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let model, model.busy else { return .terminateNow }
         if model.transferCancellation != nil {
             model.terminateAfterTransfer = true
-            model.cancelTransfer()
+            model.stopAllTransfers()
             return .terminateLater
         }
         model.message = "Počkejte na dokončení souborové operace."

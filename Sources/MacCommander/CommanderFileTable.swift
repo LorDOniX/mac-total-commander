@@ -64,6 +64,9 @@ struct CommanderFileTable: NSViewRepresentable {
         table.onActivate = { context.coordinator.activate() }
         table.onCopy = { context.coordinator.owner.model.copyFiles() }
         table.onPaste = { context.coordinator.owner.model.pasteFiles() }
+        table.setDraggingSourceOperationMask(.copy, forLocal: true)
+        table.setDraggingSourceOperationMask(.copy, forLocal: false)
+        table.setAccessibilityHelp("Přetažení kopíruje soubory do otevřené složky panelu. Pro přesun použijte F6.")
 
         let definitions: [(String, String, CGFloat, CGFloat)] = [
             ("icon", "", 24, 24), ("name", "Název", 260, 100),
@@ -83,7 +86,17 @@ struct CommanderFileTable: NSViewRepresentable {
         let menu = NSMenu()
         menu.delegate = context.coordinator
         table.menu = menu
-        let scroll = NSScrollView()
+        let scroll = FileDropScrollView()
+        scroll.registerForDraggedTypes([.fileURL])
+        scroll.validateFiles = { urls in
+            let owner = context.coordinator.owner
+            return owner.model.canReceiveFileDrop && (try? FileDropPlan(sources: urls, destination: owner.tab.directory)) != nil
+        }
+        scroll.receiveFiles = { urls in
+            let owner = context.coordinator.owner
+            let destination = owner.tab.directory
+            DispatchQueue.main.async { owner.model.receiveFileDrop(urls, to: destination) }
+        }
         scroll.documentView = table
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
@@ -235,6 +248,24 @@ struct CommanderFileTable: NSViewRepresentable {
             else { owner.tab.navigate(owner.tab.directory.deletingLastPathComponent(), showHidden: owner.model.preferences.showHidden) }
         }
 
+        func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+            guard owner.model.canAddTransfer, let item = entry(at: row) else { return nil }
+            owner.model.message = "Přetahuji: \(item.name)"
+            return item.url as NSURL
+        }
+
+        func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, willBeginAt screenPoint: NSPoint, forRowIndexes rowIndexes: IndexSet) {
+            activate()
+            owner.tab.selection = Set(rowIndexes.compactMap { entry(at: $0)?.url })
+            owner.tab.parentSelected = false
+        }
+
+        func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+            if operation.isEmpty && owner.model.message.hasPrefix("Přetahuji:") {
+                owner.model.message = "Přetažení zrušeno"
+            }
+        }
+
         func menuNeedsUpdate(_ menu: NSMenu) {
             menu.removeAllItems()
             let model = owner.model
@@ -250,11 +281,12 @@ struct CommanderFileTable: NSViewRepresentable {
                     add("Otevřít v novém tabu", "newTab")
                     add("Otevřít ve druhém panelu", "otherPanel")
                 }
+                add("Spočítat velikost…", "size", enabled: !model.busy)
                 add("Náhled · F3", "preview")
                 add("Upravit · F4", "edit")
                 menu.addItem(.separator())
-                add("Kopírovat… · F5", "copy", enabled: !model.busy)
-                add("Přesunout… · F6", "move", enabled: !model.busy)
+                add("Kopírovat… · F5", "copy", enabled: model.canAddTransfer)
+                add("Přesunout… · F6", "move", enabled: model.canAddTransfer)
                 add("Přejmenovat… · F2", "rename", enabled: !model.busy && model.selected.count == 1)
                 add("Do Koše… · F8", "trash", enabled: !model.busy)
                 menu.addItem(.separator())
@@ -275,6 +307,7 @@ struct CommanderFileTable: NSViewRepresentable {
             case "open": model.openSelected()
             case "newTab": model.openSelectedFolder(inNewTab: true)
             case "otherPanel": model.openSelectedFolder(inNewTab: false)
+            case "size": model.calculateSize()
             case "preview": model.preview()
             case "edit": model.edit()
             case "copy": model.transfer(.copy)
@@ -291,6 +324,39 @@ struct CommanderFileTable: NSViewRepresentable {
             }
         }
     }
+}
+
+/// Register the scroll view so the empty area below the final row is a drop target too.
+final class FileDropScrollView: NSScrollView {
+    var validateFiles: (([URL]) -> Bool)?
+    var receiveFiles: (([URL]) -> Void)?
+    private var highlighted = false {
+        didSet {
+            wantsLayer = true
+            layer?.borderColor = NSColor.controlAccentColor.cgColor
+            layer?.borderWidth = highlighted ? 3 : 0
+        }
+    }
+    private func urls(_ sender: NSDraggingInfo) -> [URL] {
+        (sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+    }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        highlighted = sender.draggingSourceOperationMask.contains(.copy) && validateFiles?(urls(sender)) == true
+        return highlighted ? .copy : []
+    }
+    override func draggingExited(_ sender: NSDraggingInfo?) { highlighted = false }
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        sender.draggingSourceOperationMask.contains(.copy) && validateFiles?(urls(sender)) == true
+    }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        highlighted = false
+        let files = urls(sender)
+        guard sender.draggingSourceOperationMask.contains(.copy), validateFiles?(files) == true else { return false }
+        receiveFiles?(files)
+        return true
+    }
+    override func concludeDragOperation(_ sender: NSDraggingInfo?) { highlighted = false }
 }
 
 final class FileListTable: NSTableView {

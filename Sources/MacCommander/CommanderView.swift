@@ -20,6 +20,9 @@ struct CommanderView: View {
             }
             .padding(.horizontal, 4)
             if let progress = model.transferProgress { TransferView(model: model, progress: progress) }
+            if !model.transferQueue.isEmpty || !model.transferHistory.isEmpty || model.transferQueuePaused {
+                TransferQueueView(model: model)
+            }
             if model.preferences.showStatusBar { statusBar }
             if model.preferences.showCommandBar { actionBar }
         }
@@ -29,22 +32,38 @@ struct CommanderView: View {
         .background(MainWindowReader(model: model, directory: model.tab.directory))
         .onAppear {
             model.refreshAll()
+            model.observeFolders()
             DispatchQueue.main.async { CommanderMenuOrder.apply() }
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 handleKey(event) ? nil : event
             }
         }
         .onDisappear {
+            model.stopObservingFolders()
             if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
             keyMonitor = nil
         }
         .onChange(of: model.session) { _, _ in model.saveSession() }
+        .onChange(of: model.alertMessage) { _, value in if value == nil { model.runNextTransfer() } }
+        .onChange(of: model.observedDirectories) { _, _ in model.observeFolders() }
+        .onChange(of: model.visibleFolderIDs) { _, _ in
+            model.observeFolders()
+            for folder in model.visibleFolders { folder.refresh(showHidden: model.preferences.showHidden) }
+        }
         .onChange(of: model.preferences.showHidden) { _, _ in model.refreshAll() }
         .onChange(of: model.preferences.foldersFirst) { _, _ in model.refreshAll() }
         .onChange(of: model.preferences.showParent) { _, visible in
             if !visible { for tab in model.left.tabs + model.right.tabs { tab.parentSelected = false } }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if !model.busy { model.refreshAll() }
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in
+            model.observeFolders()
+            if !model.busy { model.refreshAll() }
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in
+            model.observeFolders()
             if !model.busy { model.refreshAll() }
         }
         .alert("Mac Commander", isPresented: Binding(get: { model.alertMessage != nil }, set: { if !$0 { model.alertMessage = nil } })) {
@@ -60,6 +79,7 @@ struct CommanderView: View {
             }
         }
         .sheet(isPresented: $model.showBookmarks) { BookmarksEditor(model: model) }
+        .sheet(item: $model.sizeRequest) { request in FolderSizeView(roots: request.roots) }
     }
 
     private var header: some View {
@@ -149,16 +169,16 @@ struct CommanderView: View {
 
     private var actionBar: some View {
         HStack(spacing: 7) {
-            action("F2", "Přejmenovat", "pencil", enabled: model.selected.count == 1, perform: model.rename)
-            action("F3", "Náhled", "eye", enabled: !model.selected.isEmpty, perform: model.preview)
-            action("F4", "Upravit", "square.and.pencil", enabled: !model.selected.isEmpty, perform: model.edit)
-            action("F5", "Kopírovat", "doc.on.doc", enabled: !model.selected.isEmpty) { model.transfer(.copy) }
-            action("F6", "Přesunout", "arrow.right.square", enabled: !model.selected.isEmpty) { model.transfer(.move) }
-            action("F7", "Složka", "folder.badge.plus") { model.newItem(directory: true) }
-            action("F8", "Do Koše", "trash", enabled: !model.selected.isEmpty, perform: model.trash)
-            action("F9", "Obnovit", "arrow.clockwise", perform: model.refreshAll)
+            action("F2", "Přejmenovat", "pencil", enabled: !model.busy && model.selected.count == 1, perform: model.rename)
+            action("F3", "Náhled", "eye", enabled: !model.busy && !model.selected.isEmpty, perform: model.preview)
+            action("F4", "Upravit", "square.and.pencil", enabled: !model.busy && !model.selected.isEmpty, perform: model.edit)
+            action("F5", "Kopírovat", "doc.on.doc", enabled: model.canAddTransfer && !model.selected.isEmpty) { model.transfer(.copy) }
+            action("F6", "Přesunout", "arrow.right.square", enabled: model.canAddTransfer && !model.selected.isEmpty) { model.transfer(.move) }
+            action("F7", "Složka", "folder.badge.plus", enabled: !model.busy) { model.newItem(directory: true) }
+            action("F8", "Do Koše", "trash", enabled: !model.busy && !model.selected.isEmpty, perform: model.trash)
+            action("F9", "Obnovit", "arrow.clockwise", enabled: !model.busy, perform: model.refreshAll)
         }
-        .padding(.horizontal, 8).padding(.bottom, 7).disabled(model.busy)
+        .padding(.horizontal, 8).padding(.bottom, 7)
     }
 
     private func action(_ key: String, _ title: String, _ icon: String, enabled: Bool = true, perform: @escaping () -> Void) -> some View {
@@ -174,10 +194,11 @@ struct CommanderView: View {
         if model.handleTextShortcut(event) { return true }
         guard model.mainWindow != nil, event.window === model.mainWindow,
               NSApp.keyWindow?.sheets.isEmpty != false, !model.showSearch, model.previewURL == nil,
-              NSApp.modalWindow == nil, !model.busy,
+              NSApp.modalWindow == nil,
               !(NSApp.keyWindow?.firstResponder is NSTextView) else { return false }
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         guard flags.isEmpty else { return false }
+        if model.busy && ![96, 97, 48, 36, 76, 51, 49].contains(event.keyCode) { return false }
         switch event.keyCode {
         case 120: model.rename()
         case 99: model.preview()
@@ -190,7 +211,7 @@ struct CommanderView: View {
         case 48: model.switchPanel()
         case 36, 76:
             if model.tab.parentSelected && model.preferences.showParent { model.tab.navigate(model.tab.directory.deletingLastPathComponent(), showHidden: model.preferences.showHidden) }
-            else { model.openSelected() }
+            else if !model.busy || model.selected.first?.isDirectory == true { model.openSelected() }
         case 51: model.tab.navigate(model.tab.directory.deletingLastPathComponent(), showHidden: model.preferences.showHidden)
         case 49: model.toggleMark()
         case 109: model.closeMainWindow()

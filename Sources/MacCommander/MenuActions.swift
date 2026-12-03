@@ -96,23 +96,11 @@ enum ParentTarget { case current, other, both }
 
     func pasteFiles() {
         if let editor = focusedTextEditor { editor.paste(nil); return }
-        guard !busy else { return }
+        guard canAddTransfer else { return }
         let sources = clipboardFiles()
         guard !sources.isEmpty else { message = "Ve schránce nejsou soubory."; return }
         let destination = tab.directory
-        var collision: TransferCollision = .skip
-        if sources.contains(where: { FileOperations.exists(destination.appendingPathComponent($0.lastPathComponent)) }) {
-            let alert = NSAlert()
-            alert.messageText = "V cíli už existují položky stejného názvu"
-            alert.informativeText = "Počet položek: \(sources.count)\nCíl: \(destination.path)\n\nVolba pro celou dávku při shodě názvu:"
-            alert.addButton(withTitle: "Přeskočit existující")
-            alert.addButton(withTitle: "Ponechat obě")
-            alert.addButton(withTitle: "Zrušit")
-            let response = alert.runModal()
-            guard response == .alertFirstButtonReturn || response == .alertSecondButtonReturn else { return }
-            collision = response == .alertFirstButtonReturn ? .skip : .keepBoth
-        }
-        startTransfer(sources, to: destination, kind: .copy, collision: collision)
+        copyFiles(sources, to: destination)
     }
 
     func copyNames(baseName: Bool = false) {
@@ -172,7 +160,7 @@ enum ParentTarget { case current, other, both }
             let owner = attributes[.ownerAccountName] as? String ?? "—"
             let group = attributes[.groupOwnerAccountName] as? String ?? "—"
             let created = (attributes[.creationDate] as? Date).map { DisplayFormat.date($0, iso: preferences.isoDates) } ?? "—"
-            alertMessage = "\(item.name)\n\nCesta: \(item.url.path)\nTyp: \(item.isSymbolicLink ? "Symbolický odkaz" : (item.isDirectory ? "Složka" : "Soubor"))\nVelikost: \(item.isDirectory ? "Obsah složky se nepočítá" : DisplayFormat.size(item.size, exact: true))\nVytvořeno: \(created)\nZměněno: \(DisplayFormat.date(item.modified, iso: preferences.isoDates))\nVlastník: \(owner)\nSkupina: \(group)\nPráva vlastníka: \(item.ownerPermissions)"
+            alertMessage = "\(item.name)\n\nCesta: \(item.url.path)\nTyp: \(item.isSymbolicLink ? "Symbolický odkaz" : (item.isDirectory ? "Složka" : "Soubor"))\nVelikost: \(item.isDirectory ? "Spočítat přes View → Calculate size… (⌘⇧I)" : DisplayFormat.size(item.size, exact: true))\nVytvořeno: \(created)\nZměněno: \(DisplayFormat.date(item.modified, iso: preferences.isoDates))\nVlastník: \(owner)\nSkupina: \(group)\nPráva vlastníka: \(item.ownerPermissions)"
         } catch { alertMessage = error.localizedDescription }
     }
 

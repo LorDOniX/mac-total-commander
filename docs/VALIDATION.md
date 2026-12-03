@@ -100,3 +100,87 @@ V běžící release aplikaci na izolovaných souborech v `.build` ověřeno:
 - Kontrola skutečných souborů po obou zastaveních potvrdila všech 16 000 zdrojových souborů, nepřítomnost cílové složky i dočasných `.commander-transfer-*` složek a shodu obou dokončených kopií malého souboru. Testovací data byla odstraněna, cesty obou panelů i stavová lišta vráceny do původního stavu.
 
 Přesun mezi různými svazky, plný disk, odpojení zařízení, síťový výpadek a vynucené ukončení procesu nebyly simulovány. Průběh počítá logické bajty; rychlý přesun na stejném svazku nevyjadřuje propustnost disku. Fronta více dávek, pozastavení, nahrazení a slučování zůstávají v plánu.
+
+## Automatická obnova panelů — 3. prosince 2026
+
+Všech **26 testů v pěti sadách prošlo**. Nové integrační testy používají skutečná oznámení FSEvents pro vytvoření souboru, zápis do existujícího inode, přejmenování, odstranění, zmizení a znovuvytvoření složky, vznik původně chybějící vnořené cesty a sledování přes symbolický odkaz. Další testy ověřují hranice cest/hloubku změny a zachování výběru podle URL včetně odebrání vybrané položky.
+
+Testy odhalily odlišné zápisy cest `/var` a `/private/var` v oznámeních podle toho, zda položka ještě existuje. Monitor nyní eviduje logickou i fyzickou cestu a neprovádí filesystemové rozlišení zmizelé cesty v callbacku. Identita sledované adresářové URL má explicitní příznak adresáře a při zmizení se nemění.
+
+Příkaz `./scripts/test.sh --disable-sandbox` byl pro integrační testy spuštěn s přístupem k systémové službě FSEvents mimo nástrojový sandbox; bez tohoto přístupu služba odmítla spustit stream. Nešlo o selhání testů souborových operací. Aplikace spuštěná běžným způsobem tuto službu používala úspěšně.
+
+Release sestavení dokončeno, lokální podpis a Info.plist ověřeny. V běžící aplikaci na izolovaných souborech pod `.build` ověřeno bez F9 a bez přepnutí do jiné aplikace:
+
+- Vytvoření `aaa-new.txt`, přejmenování `other.txt`, odstranění souboru ve druhém panelu a vytvoření jiného se samy promítly do obou seznamů.
+- Zápis do označeného `selected.txt` změnil zobrazenou velikost ze 16 bajtů na 8 KB. Výběr zůstal na stejném souboru i po vložení řádku před něj; následná šipka nahoru fungovala bez dalšího kliknutí.
+- Odstranění označeného souboru převedlo výběr na `..`; šipka dolů následně vybrala první položku.
+- Přesunutí adresáře pravého panelu mimo původní cestu zobrazilo informaci o nedostupnosti a automatickém opakování. Vrácení na původní cestu obnovilo seznam včetně nového `restored.txt` bez zásahu do UI.
+- Změna v neaktivním tabu se načetla při návratu přes Ctrl+Shift+Tab. Nadbytečný testovací tab byl zavřen.
+
+Testovací data byla ověřena a odstraněna, původní cesty, počet tabů a aktivní levý panel obnoveny. Fyzické odpojení disku, výpadek konkrétního síťového filesystému a dlouhé blokování systémového čtení nebyly simulovány. Pro nedostupné cesty, síťové svazky nebo nedostupnou službu sledování je implementována záložní obnova po osmi sekundách; zablokované systémové volání nelze tímto intervalem zkrátit.
+
+## Velikosti složek na požádání — 3. prosince 2026
+
+Všech **32 testů v šesti sadách prošlo**. Šest nových testů ověřuje přesné logické bajty a počty souborů/složek/odkazů, započtení skrytých souborů a obsahu balíčků, počítání pevných odkazů za každý název, neprocházení symbolických odkazů včetně cyklu a neplatného cíle, odstranění překrývajících se kořenů z výpočtu, zastavení před začátkem i během procházení, omezení detailů chyb na 20 cest, pokračování přes nepřístupné položky, zachování oprávnění a bezpečné vynechání FIFO bez blokujícího čtení.
+
+Testy běžely přes `./scripts/test.sh --disable-sandbox` s přístupem k systémové službě FSEvents potřebným pro stávající integrační sadu. Release sestavení dokončeno; lokální podpis, Info.plist a `git diff --check` ověřeny.
+
+V běžící release aplikaci na izolovaných souborech v `.build` ověřeno:
+
+- Cmd+Shift+I s vybraným `..` spočítalo aktuální složku, nikoli nadřazený adresář. Přehled včetně snímku ukázal přesně 33 B, pět souborů, čtyři složky včetně kořene a tři symbolické odkazy. Do součtu patřil skrytý soubor i obsah `.app` balíčku, odkazy ven a cyklus se neprocházely.
+- Zkopírovaný výsledek byl vložen do textového pole bez odeslání; obsahoval přesný součet, počty i původní cestu. Pole bylo poté vráceno do původního stavu.
+- Nepřístupný podadresář vedl k oranžovému „Neúplný výsledek“, součtu 5 B, jedné chybě čtení a konkrétní cestě. Snímek ověřil čitelnost chyb i dostupnost ovládacích tlačítek.
+- Po obnovení oprávnění a změně souboru tlačítko „Spočítat znovu“ v témže přehledu zobrazilo nových 110 B ve dvou souborech a stav „Dokončeno“.
+- Výběr dvou souborů přes Cmd+klik spočítal pouze tyto položky: 13 B, dva soubory, nula složek.
+- View obsahuje aktivní položku „Calculate size…“. Cmd+Shift+I otevřelo přehled opakovaně a Escape ho zavřelo.
+- Zkušební složka se 100 000 prázdnými soubory se dokončila se správným počtem 100 000 souborů a 501 složek. Nástroj pro UI vrátil stav až po dokončení, proto zastavení uprostřed výpočtu dokládá deterministický test jádra, nikoli tato UI kontrola.
+
+Testovací data byla ověřena a odstraněna, dočasně změněná oprávnění obnovena. Původní cesty, taby a výběr `photo-enhance.js` v levém panelu byly obnoveny. Nevznikly změny uživatelských souborů. Vynechání skutečně připojeného vnořeného svazku a dlouhé blokování síťového čtení nebyly simulovány. Naměřené hodnoty se zatím neukládají do sloupců ani do keše; jde o samostatný přehled s novým čtením při každém výpočtu.
+
+## Přetahování souborů — 3. prosince 2026
+
+Všech **40 testů v devíti sadách prošlo** (36 testů CommanderCore a čtyři integrační testy MacCommander). Sestavení testů používá přístup k systémovým službám mimo nástrojový sandbox kvůli FSEvents a nativní schránce.
+
+Nové testy pokrývají:
+
+- Zachování pořadí a úplných cest, deduplikaci totožné URL, české znaky, mezery a doslovné procentní sekvence v názvech.
+- Odmítnutí prázdné dávky, webových/relativních URL, vzdáleného hostitele v `file:` URL, stejné složky a cíle uvnitř přetahované položky. Podobný prefix sousední složky se nepovažuje za potomka.
+- Kopírování položek stejného názvu z různých složek s číslováním; zdroje a původní cíl zůstávají zachované.
+- Skutečné `NSItemProvider` s objekty `NSURL`: načtení celé dávky, následné kopírování, zachování původního cíle při přepnutí tabu během načítání a odmítnutí celé dávky při nečitelném poskytovateli.
+- Odmítnutí nového příjmu při již probíhající operaci.
+- Nativní `NSPasteboard` a přijímací `NSScrollView`: deklarace operace copy, příprava, převzetí URL, dokončení kopie a zachování zdroje. Zdroj nabízející pouze move se odmítne.
+
+Release sestavení `./scripts/build-app.sh --build-system native --disable-sandbox` dokončeno. Lokální podpis, Info.plist a `git diff --check` prošly. Upozornění na zastarávající backend SwiftPM zůstává stejné.
+
+V běžícím release sestavení bylo na izolovaných souborech ověřeno označení více položek a zahájení nativní relace přetahování: AppKit si vyžádal URL skutečných souborů a stavová lišta zobrazila jejich název. Řádek `..` neposkytuje objekt pro přetažení. Zrušení relace se zobrazí ve stavovém řádku.
+
+**Omezení UI ověření:** pokusy o dokončení gesta pomocí nástroje pro ovládání počítače nevyvolaly dokončený přenos do druhého panelu. End-to-end gesto myší, přetažení mezi okny Finderu a příjem do ikonového pohledu proto nejsou touto kontrolou potvrzené. Integrační testy příjmu z nativní schránky a poskytovatelů URL skutečné kopie provedly a ověřily jejich obsah. Ruční kontrola celého gesta zůstává otevřená; samotné integrační testy ji nenahrazují.
+
+Přijímač seznamu je registrovaný na celé rolovací ploše, včetně místa pod posledním řádkem. Ikonový pohled načítá poskytovatele asynchronně. V obou případech zůstává cílem původně otevřená složka. Kolize a přenos používají společné zpracování s vložením ze schránky. Přetažení deklaruje pouze kopírování; přesun zůstává na F6. Odchozí přetahování z ikon, cílení na řádek podsložky a file promises zůstávají v plánu.
+
+Po kontrole zůstaly oba zdroje i původní obsah kolizního cíle zachované. Testovací soubory byly odstraněny. Původní cesty obou panelů, seznamový pohled pravého panelu, vzestupné řazení levého panelu a výběr `photo-enhance.js` byly obnoveny. Nevznikly změny uživatelských souborů.
+
+## Fronta přenosů a ověření ovládacího nástroje — 3. prosince 2026
+
+Všech **46 testů v deseti sadách prošlo** (36 testů CommanderCore a deset testů MacCommander). Šest nových testů fronty používá řízené zahájení prvního workeru a skutečné následné souborové operace. Ověřují pořadí dávek, nepřekrývání workerů, zachování zdroje/cíle/kolizní volby po změně tabu, pozastavení pouze dalších dávek, ruční pokračování po chybě se zachováním jejího výsledku, odebrání čekající dávky, zastavení všech přenosů a pokračování následující dávky po zrušení pouze aktivní. Probíhající jiná operace novou dávku nepřijme.
+
+V release aplikaci na izolovaných souborech pod `.build` ověřeno:
+
+- File → Transfer queue → Pause next batches zobrazilo frontu ještě před spuštěním práce. F5 i F6 nabídly tlačítko „Zařadit do fronty“ a zachovaly cestu druhého panelu.
+- Ve frontě se zobrazily tři samostatné dávky s názvy zdrojů, druhem operace, pořadím a cílem. Snímek ověřil čitelnost celého přehledu. Tlačítko Odebrat odstranilo třetí dávku před spuštěním.
+- Spuštění zbylých dávek nejprve zkopírovalo `first.txt` a poté přesunulo `second.txt`. Kontrola skutečných souborů potvrdila shodu obsahu, zachování kopírovaného zdroje a odstranění zdroje přesunu. Odebraný `third.txt` zůstal na místě a v cíli chyběl.
+- Historie obsahovala obě úspěšné dávky i odebranou dávku se stavem zastavení.
+- Další dvě dávky byly pozastaveny. Zdroj první z nich byl mimo aplikaci odstraněn jako součást testu. Spuštění ohlásilo jednu chybu s konkrétní cestou a ponechalo druhou dávku ve frontě. Potvrzení chybového dialogu samo frontu nespustilo. Tlačítko Spustit frontu dokončilo zbývající `third.txt`; jeho obsah byl ověřen.
+- Zastavit vše vyprázdnilo další pozastavenou frontu a zapsalo zrušenou dávku do výsledků. Skrýt výsledky odstranilo přehled po dokončení práce.
+
+Výsledky zůstávají v paměti nejvýše pro 20 dávek. Jejich detaily mají omezený výpis zdrojů a chyb. Při chybě se fronta pozastaví; běžné ukončení aplikace zruší čekající dávky a zastaví aktivní přenos s úklidem. Pozastavení dalších dávek nezastaví právě běžící kopírování. Fronta ani historie se neukládají přes restart a zdrojové soubory se nezamykají. Přidávání během aktivního přenosu a souběh řízené testy ověřily deterministicky; krátké UI dávky byly spouštěné z předem pozastavené fronty.
+
+Původní cesty obou panelů, taby, řazení, pohled a výběr `photo-enhance.js` byly obnoveny. Testovací fronta a historie byly vyčištěny, vlastní testovací data odstraněna. Nevznikly změny uživatelských souborů. Síťové výpadky a fyzické odpojení zařízení nebyly simulovány.
+
+### Dodatečná kontrola přetahování
+
+Stejné gesto bylo vyzkoušeno i ve standardním Finderu: vlastní testovací `seed.txt` se měl přesunout do vlastní složky `moved`. Souřadnice cíle byly potvrzeny samostatným kliknutím, ale nástroj nedokončil ani toto standardní gesto. Kontrola skutečných souborů potvrdila, že zdroj zůstal na místě a cílová složka byla prázdná. Nově otevřené testovací okno Finderu bylo zavřeno, původní okno s jeho taby zůstalo zachované.
+
+Tento výsledek omezuje průkaznost automatického ověření gest myší. Kompletní přetažení v aplikaci/Finderu zůstává nepotvrzené; příjem nativních dat a následné kopírování ověřují integrační testy. Do implementace přetahování kvůli této kontrole nebyly provedeny další změny kromě přijetí dalších dávek do nové fronty.
+
+Po UI kontrole byla upřesněna hlášení: výsledek s chybami je výslovně označen „s chybami“ a zrušení čekající fronty přepíše starou zprávu o jejím zařazení. Závěrečný běh všech 46 testů opět prošel. Nové release sestavení bylo znovu spuštěno, podpis a Info.plist ověřeny a původní výběr obnoven. Fronta ani výsledky po restartu nezůstaly otevřené, jak odpovídá jejich dočasnému ukládání v paměti.

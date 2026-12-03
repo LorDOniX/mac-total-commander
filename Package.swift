@@ -8,6 +8,7 @@ let package = Package(
     targets: [
         .target(name: "CommanderCore"),
         .executableTarget(name: "MacCommander", dependencies: ["CommanderCore"]),
-        .testTarget(name: "CommanderCoreTests", dependencies: ["CommanderCore"])
+        .testTarget(name: "CommanderCoreTests", dependencies: ["CommanderCore"]),
+        .testTarget(name: "MacCommanderTests", dependencies: ["MacCommander"])
     ]
 )

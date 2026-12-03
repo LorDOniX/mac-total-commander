@@ -73,10 +73,18 @@ struct CommanderCommands: Commands {
             Button("Preview · F3") { model.preview() }.disabled(model.selected.isEmpty)
             Button("Edit · F4") { model.edit() }.disabled(!model.selected.contains { !$0.isDirectory })
             Button("Rename… · F2") { model.rename() }.keyboardShortcut("r").disabled(model.busy || model.selected.count != 1)
-            Button("Copy… · F5") { model.transfer(.copy) }.disabled(model.busy || model.selected.isEmpty)
-            Button("Move… · F6") { model.transfer(.move) }.disabled(model.busy || model.selected.isEmpty)
+            Button("Copy… · F5") { model.transfer(.copy) }.disabled(!model.canAddTransfer || model.selected.isEmpty)
+            Button("Move… · F6") { model.transfer(.move) }.disabled(!model.canAddTransfer || model.selected.isEmpty)
             Button("Move to Trash… · F8") { model.trash() }.keyboardShortcut(.delete).disabled(model.busy || model.selected.isEmpty)
             Button("Refresh · F9") { model.refreshAll() }.keyboardShortcut("r", modifiers: [.command, .shift])
+        }
+        Menu("Transfer queue") {
+            Toggle("Pause next batches", isOn: Binding(get: { model.transferQueuePaused }, set: { paused in
+                if paused { model.transferQueuePaused = true } else { model.resumeTransfers() }
+            }))
+            Button("Stop all transfers") { model.stopAllTransfers() }
+                .disabled(model.activeTransfer == nil && model.transferQueue.isEmpty)
+            Button("Clear transfer results") { model.transferHistory = [] }.disabled(model.transferHistory.isEmpty)
         }
         Button("Close tab") { model.closeActiveTab() }.keyboardShortcut("w")
         Button("Close window") { model.closeMainWindow() }.keyboardShortcut(KeyEquivalent("\u{F70D}"), modifiers: []).disabled(model.busy)
@@ -95,7 +103,7 @@ struct CommanderCommands: Commands {
         Button("Copy name(s)") { model.copyNames() }.keyboardShortcut("c", modifiers: [.command, .option]).disabled(model.selected.isEmpty)
         Button("Copy basename(s)") { model.copyNames(baseName: true) }.keyboardShortcut("c", modifiers: [.command, .option, .shift]).disabled(model.selected.isEmpty)
         Button("Copy path(s)") { model.copyPaths() }.keyboardShortcut("c", modifiers: [.command, .shift]).disabled(model.selected.isEmpty)
-        Button("Paste file(s)") { model.pasteFiles() }.keyboardShortcut("v").disabled(model.busy)
+        Button("Paste file(s)") { model.pasteFiles() }.keyboardShortcut("v").disabled(!model.canAddTransfer)
         Divider()
         PlannedMenuItem("Compare folders")
     }
@@ -127,6 +135,8 @@ struct CommanderCommands: Commands {
             columnItem("Permissions", "permissions")
         }
         Toggle("Auto-size columns", isOn: $model.preferences.autoSizeColumns)
+        Button("Calculate size…") { model.calculateSize() }
+            .keyboardShortcut("i", modifiers: [.command, .shift]).disabled(model.busy)
         Divider()
         Button(model.preferences.showToolbar ? "Hide toolbar" : "Show toolbar") { model.preferences.showToolbar.toggle() }
         Button(model.preferences.showStatusBar ? "Hide status bar" : "Show status bar") { model.preferences.showStatusBar.toggle() }

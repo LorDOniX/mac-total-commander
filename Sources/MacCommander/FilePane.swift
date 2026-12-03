@@ -1,6 +1,7 @@
 import AppKit
 import CommanderCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct FilePane: View {
     @Bindable var model: CommanderModel
@@ -71,6 +72,7 @@ struct FolderContents<TabBar: View>: View {
     @FocusState private var filterFocused: Bool
     @FocusState private var pathFocused: Bool
     @State private var gridAnchor: URL?
+    @State private var fileDropTargeted = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -80,7 +82,7 @@ struct FolderContents<TabBar: View>: View {
             if let error = tab.error {
                 ContentUnavailableView {
                     Label("Složku nelze načíst", systemImage: "folder.badge.questionmark")
-                } description: { Text(error) } actions: {
+                } description: { Text(error + "\n\nNačtení automaticky zopakujeme, jakmile bude složka opět dostupná.") } actions: {
                     Button("Zkusit znovu") { tab.refresh(showHidden: model.preferences.showHidden) }
                     Button("Domů") { navigate(FileManager.default.homeDirectoryForCurrentUser) }
                 }
@@ -195,6 +197,7 @@ struct FolderContents<TabBar: View>: View {
 
     private var fileTable: some View {
         CommanderFileTable(model: model, tab: tab, isLeft: isLeft, snapshot: .init(model: model, tab: tab, isLeft: isLeft))
+
     }
 
     private var iconGrid: some View {
@@ -230,6 +233,9 @@ struct FolderContents<TabBar: View>: View {
                     }
                 }.padding(14)
             }.background(Color.white)
+            .onDrop(of: [UTType.fileURL], delegate: PanelFileDrop(model: model, destination: tab.directory, targeted: $fileDropTargeted))
+            .overlay { if fileDropTargeted { Rectangle().strokeBorder(CommanderStyle.blue, lineWidth: 3).allowsHitTesting(false) } }
+            .help("Přetažení kopíruje do otevřené složky. Celý výběr lze přetahovat ze seznamu; pro přesun použijte F6.")
             .focusable().focused($filesFocused)
             .onChange(of: gridAnchor) { _, value in if let value { proxy.scrollTo(value) } }
             .onKeyPress(.leftArrow) { moveGrid(-1); return .handled }
@@ -251,11 +257,12 @@ struct FolderContents<TabBar: View>: View {
                 Button("Otevřít v novém tabu") { prepare(urls); model.openSelectedFolder(inNewTab: true) }
                 Button("Otevřít ve druhém panelu") { prepare(urls); model.openSelectedFolder(inNewTab: false) }
             }
+            Button("Spočítat velikost…") { activate(); model.calculateSize(Array(urls)) }.disabled(model.busy)
             Button("Náhled · F3") { prepare(urls); model.preview() }
             Button("Upravit · F4") { prepare(urls); model.edit() }
             Divider()
-            Button("Kopírovat… · F5") { prepare(urls); model.transfer(.copy) }.disabled(model.busy)
-            Button("Přesunout… · F6") { prepare(urls); model.transfer(.move) }.disabled(model.busy)
+            Button("Kopírovat… · F5") { prepare(urls); model.transfer(.copy) }.disabled(!model.canAddTransfer)
+            Button("Přesunout… · F6") { prepare(urls); model.transfer(.move) }.disabled(!model.canAddTransfer)
             Button("Přejmenovat…") { prepare(urls); model.rename() }.disabled(urls.count != 1 || model.busy)
             Button("Do Koše… · F8") { prepare(urls); model.trash() }.disabled(model.busy)
             Divider()

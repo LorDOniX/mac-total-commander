@@ -55,6 +55,7 @@ final class FolderTab: Identifiable {
     var back: [URL] = []
     var forward: [URL] = []
     private var generation = UUID()
+    private var pendingRefresh: Bool?
 
     init(directory: URL) {
         self.directory = directory
@@ -73,6 +74,7 @@ final class FolderTab: Identifiable {
     }
 
     func refresh(showHidden: Bool) {
+        if loading { pendingRefresh = showHidden; return }
         let token = UUID()
         generation = token
         loading = true
@@ -86,12 +88,22 @@ final class FolderTab: Identifiable {
             switch result {
             case .success(let files):
                 entries = files
-                selection.formIntersection(Set(visibleEntries.map(\.url)))
+                let reconciled = DirectorySelection(selected: selection, cursor: cursorURL, parentSelected: parentSelected,
+                                                     visibleURLs: visibleEntries.map(\.url), hasParent: directory.path != "/")
+                selection = reconciled.selected
+                cursorURL = reconciled.cursor
+                parentSelected = reconciled.parentSelected
                 error = nil
             case .failure(let failure):
                 entries = []
                 selection = []
+                cursorURL = nil
+                parentSelected = directory.path != "/"
                 error = failure.localizedDescription
+            }
+            if let next = pendingRefresh {
+                pendingRefresh = nil
+                refresh(showHidden: next)
             }
         }
     }
@@ -101,6 +113,10 @@ final class FolderTab: Identifiable {
             back.append(directory)
             forward = []
         }
+        // Invalidate a read of the previous location without letting it block the new one.
+        generation = UUID()
+        loading = false
+        pendingRefresh = nil
         directory = url.standardizedFileURL
         query = ""
         selection = []
@@ -177,6 +193,7 @@ final class PaneState {
 @MainActor @Observable
 final class CommanderModel {
     @ObservationIgnored weak var mainWindow: NSWindow?
+    @ObservationIgnored var folderObservation: FolderObservation?
     var left: PaneState
     var right: PaneState
     var activeLeft = true
@@ -187,6 +204,13 @@ final class CommanderModel {
     var transferProgress: TransferProgress?
     var transferStarted = Date()
     var transferStopping = false
+    var activeTransfer: QueuedTransfer?
+    var transferQueue: [QueuedTransfer] = []
+    var transferHistory: [FinishedTransfer] = []
+    var transferQueuePaused = false
+    @ObservationIgnored var transferExecutor: TransferExecutor = { job, cancellation, progress in
+        FileOperations.transfer(job.sources, to: job.destination, kind: job.kind, collision: job.collision, cancellation: cancellation, progress: progress)
+    }
     @ObservationIgnored var transferCancellation: TransferCancellation?
     @ObservationIgnored var terminateAfterTransfer = false
     var message = "Připraveno"
@@ -194,6 +218,7 @@ final class CommanderModel {
     var previewURL: URL?
     var showSearch = false
     var showBookmarks = false
+    var sizeRequest: FolderSizeRequest?
     var singlePanel = false
     var preferences = Preferences()
     var active: PaneState { activeLeft ? left : right }
@@ -299,17 +324,18 @@ final class CommanderModel {
                 message = "Operace selhala"
                 alertMessage = error.localizedDescription
             }
+            runNextTransfer()
         }
     }
 
     func transfer(_ kind: TransferKind) {
-        guard !busy, !selected.isEmpty else { return }
+        guard canAddTransfer, !selected.isEmpty else { return }
         let sources = selected.map(\.url)
         let title = kind == .copy ? "Kopírování" : "Přesun"
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = "Počet položek: \(sources.count). Cílová složka:"
-        alert.addButton(withTitle: kind == .copy ? "Kopírovat" : "Přesunout")
+        alert.addButton(withTitle: busy || transferQueuePaused ? "Zařadit do fronty" : (kind == .copy ? "Kopírovat" : "Přesunout"))
         alert.addButton(withTitle: "Zrušit")
         let field = NSTextField(string: other.current.directory.path)
         field.frame = NSRect(x: 0, y: 58, width: 440, height: 24)

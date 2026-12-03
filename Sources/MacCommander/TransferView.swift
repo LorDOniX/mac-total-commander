@@ -3,7 +3,7 @@ import CommanderCore
 import SwiftUI
 
 // Throttle before dispatching to the main actor, including batches with many small files.
-private final class TransferUpdates: @unchecked Sendable {
+final class TransferUpdates: @unchecked Sendable {
     private let lock = NSLock()
     private var last = Date.distantPast
     func shouldSend() -> Bool {
@@ -13,51 +13,6 @@ private final class TransferUpdates: @unchecked Sendable {
             last = now
             return true
         }
-    }
-}
-
-@MainActor
-extension CommanderModel {
-    func startTransfer(_ sources: [URL], to destination: URL, kind: TransferKind, collision: TransferCollision) {
-        guard !busy else { return }
-        let cancellation = TransferCancellation()
-        transferCancellation = cancellation
-        transferProgress = TransferProgress(totalItems: sources.count)
-        transferStarted = Date()
-        transferStopping = false
-        busy = true
-        let title = kind == .copy ? "Kopírování" : "Přesun"
-        operationTitle = title
-        message = title
-        let updates = TransferUpdates()
-        let model = self
-        Task {
-            let report = await Task.detached(priority: .userInitiated) {
-                FileOperations.transfer(sources, to: destination, kind: kind, collision: collision, cancellation: cancellation) { value in
-                    guard updates.shouldSend() else { return }
-                    Task { @MainActor in
-                        guard model.transferCancellation === cancellation else { return }
-                        if model.transferProgress?.preparing == true && !value.preparing { model.transferStarted = Date() }
-                        model.transferProgress = value
-                    }
-                }
-            }.value
-            transferCancellation = nil
-            transferProgress = nil
-            transferStopping = false
-            busy = false
-            refreshAll()
-            message = "\(title): \(report.cancelled ? "zastaveno" : "hotovo") · dokončeno \(report.completed.count), přeskočeno \(report.skipped.count), chyby \(report.failures.count)"
-            if !report.failures.isEmpty { alertMessage = message + "\n\n" + report.failures.joined(separator: "\n") }
-            if terminateAfterTransfer { NSApp.reply(toApplicationShouldTerminate: true) }
-        }
-    }
-
-    func cancelTransfer() {
-        guard let transferCancellation else { return }
-        transferStopping = true
-        transferCancellation.cancel()
-        message = "Zastavuji a uklízím nedokončenou kopii…"
     }
 }
 
