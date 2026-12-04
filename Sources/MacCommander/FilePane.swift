@@ -258,6 +258,8 @@ struct FolderContents<TabBar: View>: View {
                 Button("Otevřít ve druhém panelu") { prepare(urls); model.openSelectedFolder(inNewTab: false) }
             }
             Button("Spočítat velikost…") { activate(); model.calculateSize(Array(urls)) }.disabled(model.busy)
+            Button("Kontrolní součty…") { prepare(urls); model.calculateChecksum() }
+                .disabled(model.busy || !tab.entries.filter { urls.contains($0.url) }.allSatisfy { !$0.isDirectory && !$0.isSymbolicLink })
             Button("Náhled · F3") { prepare(urls); model.preview() }
             Button("Upravit · F4") { prepare(urls); model.edit() }
             Divider()

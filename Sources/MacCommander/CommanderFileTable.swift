@@ -282,6 +282,7 @@ struct CommanderFileTable: NSViewRepresentable {
                     add("Otevřít ve druhém panelu", "otherPanel")
                 }
                 add("Spočítat velikost…", "size", enabled: !model.busy)
+                add("Kontrolní součty…", "checksum", enabled: model.canCalculateChecksum)
                 add("Náhled · F3", "preview")
                 add("Upravit · F4", "edit")
                 menu.addItem(.separator())
@@ -308,6 +309,7 @@ struct CommanderFileTable: NSViewRepresentable {
             case "newTab": model.openSelectedFolder(inNewTab: true)
             case "otherPanel": model.openSelectedFolder(inNewTab: false)
             case "size": model.calculateSize()
+            case "checksum": model.calculateChecksum()
             case "preview": model.preview()
             case "edit": model.edit()
             case "copy": model.transfer(.copy)

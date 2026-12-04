@@ -29,7 +29,7 @@ struct CommanderView: View {
         .background(CommanderStyle.chrome)
         .preferredColorScheme(.light)
         .navigationTitle(model.tab.directory.path)
-        .background(MainWindowReader(model: model, directory: model.tab.directory))
+        .background(MainWindowReader(model: model))
         .onAppear {
             model.refreshAll()
             model.observeFolders()
@@ -80,6 +80,9 @@ struct CommanderView: View {
         }
         .sheet(isPresented: $model.showBookmarks) { BookmarksEditor(model: model) }
         .sheet(item: $model.sizeRequest) { request in FolderSizeView(roots: request.roots) }
+        .sheet(item: $model.checksumRequest) { request in ChecksumView(urls: request.urls) }
+        .sheet(item: $model.manifestRequest) { request in ManifestView(url: request.url) }
+        .sheet(item: $model.comparisonRequest) { request in FolderComparisonView(model: model, request: request) }
     }
 
     private var header: some View {
@@ -223,13 +226,14 @@ struct CommanderView: View {
 
 private struct MainWindowReader: NSViewRepresentable {
     let model: CommanderModel
-    let directory: URL
     func makeNSView(context: Context) -> WindowProbe {
         let view = WindowProbe()
-        view.onAttach = { model.mainWindow = $0; $0?.representedURL = directory }
+        // representedURL makes AppKit synchronously inspect the folder for its title icon.
+        // Keep the title textual so an unavailable location cannot block window creation.
+        view.onAttach = { model.mainWindow = $0 }
         return view
     }
-    func updateNSView(_ view: WindowProbe, context: Context) { view.window?.representedURL = directory }
+    func updateNSView(_ view: WindowProbe, context: Context) {}
 }
 
 private final class WindowProbe: NSView {

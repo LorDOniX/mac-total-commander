@@ -23,7 +23,8 @@ Konkrétní neaktivní položky horních nabídek a jejich další plán jsou v 
 
 ## Fáze 3 — pokročilé nástroje
 
-- Porovnání souborů i adresářů, náhled rozdílů, kontrolní součty SHA-256 a ověření kopií.
+- **Částečně hotovo:** kontrolní součty SHA-256/SHA-512 vybraných souborů, streamování, průběh, zastavení, porovnání jednoho souboru s vloženým součtem a export úplných výsledků pro `shasum`, načtení a hromadné ověření manifestu. Zbývá automatické ověřování kopií.
+- **Částečně hotovo:** Mark → Compare folders porovná metadata přímých položek, volitelně také bajty běžných souborů, a umožní vybrat viditelné rozdíly v panelech. Zbývá rekurzivní porovnání složek a náhled konkrétních rozdílů v obsahu.
 - Jednosměrná a obousměrná synchronizace s náhledem a explicitním řešením konfliktů.
 - Hromadné přejmenování s číslováním, regulárními výrazy a náhledem výsledku.
 - Pokročilé hledání podle data, velikosti, typu a obsahu, Spotlight, uložené dotazy a globy.

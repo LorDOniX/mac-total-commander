@@ -184,3 +184,41 @@ Stejné gesto bylo vyzkoušeno i ve standardním Finderu: vlastní testovací `s
 Tento výsledek omezuje průkaznost automatického ověření gest myší. Kompletní přetažení v aplikaci/Finderu zůstává nepotvrzené; příjem nativních dat a následné kopírování ověřují integrační testy. Do implementace přetahování kvůli této kontrole nebyly provedeny další změny kromě přijetí dalších dávek do nové fronty.
 
 Po UI kontrole byla upřesněna hlášení: výsledek s chybami je výslovně označen „s chybami“ a zrušení čekající fronty přepíše starou zprávu o jejím zařazení. Závěrečný běh všech 46 testů opět prošel. Nové release sestavení bylo znovu spuštěno, podpis a Info.plist ověřeny a původní výběr obnoven. Fronta ani výsledky po restartu nezůstaly otevřené, jak odpovídá jejich dočasnému ukládání v paměti.
+
+## Kontrolní součty — 3. prosince 2026
+
+Všech **54 testů ve dvanácti sadách prošlo** (43 CommanderCore a 11 MacCommander). Sedm nových testů jádra a jeden test modelu přehledu ověřují:
+
+- Známé SHA-256 vektory prázdného souboru a `abc`, SHA-512 vektor `abc`, odstranění opakovaných vstupů a binární soubory přesahující 1 MiB blok.
+- Shodu se systémovým `/usr/bin/shasum` pro oba algoritmy; exportované manifesty systémový nástroj skutečně ověřil přes `-c`. Zahrnuty české znaky, mezery, zpětné lomítko, nový řádek a carriage return v názvu.
+- Odmítnutí složek, symbolických odkazů, FIFO, chybějících a vzdálených URL bez zablokování dalšího běžného souboru.
+- Zastavení během čtení: hotový součet zůstane, aktivní soubor součet nedostane, zdrojový obsah zůstane zachovaný a neúplná dávka nejde exportovat.
+- Deterministické zkrácení, prodloužení a nahrazení souboru při čtení způsobí chybu místo zveřejnění zastaralého součtu.
+- Export nepřepíše existující zdroj ani neplatný symbolický odkaz a uklidí dočasný adresář.
+- Očekávaný součet přijímá vnější mezery a velká písmena, vyžaduje správnou délku a ASCII hexadecimální znaky. Model rozlišuje shodu, neshodu, neplatný vstup, běžící výpočet a výsledek starého algoritmu.
+
+V release přehledu na vlastním `abc.txt` pod `.build` ověřena aktivní položka File → Calculate checksum…, správný SHA-256, zelená shoda i červená neshoda vloženého součtu, automatický nový výpočet při přepnutí na SHA-512 a požadavek na 128 znaků. Kopírovaný manifest byl vložen do textového pole a obsahoval celý správný součet a absolutní cestu. Obsah exportu byl ověřen proti očekávanému manifestu. Vizuální kontrola vedla k pevnému dělení SHA-512 na dva řádky po 64 znacích bez automatických spojovníků.
+
+Zastavení a změny zdrojů byly ověřeny deterministicky v testech; krátký UI výpočet zastavení nesimuloval. Soubory se nezamykají, výsledek není snapshot a zablokované systémové čtení může zastavení oddálit. Načítání a ověřování celého manifestu v aplikaci ani automatické ověření přenosů nejsou implementované. Síťové výpadky a fyzické odpojení zařízení nebyly simulovány.
+
+Při závěrečném spuštění byl vzorkem procesu zjištěn zablokovaný hlavní vláknový zásobník v AppKit/IconServices při přiřazení `NSWindow.representedURL` pro složku Downloads. Systém kvůli titulkové ikoně synchronně procházel složku. Připojení okna nyní ukládá jen referenci na hlavní okno; cesta zůstává textovým titulkem a v poli panelu. Titulek nevyvolává toto dodatečné načítání ikony ani neposkytuje systémovou nabídku předků přes proxy ikonu; navigace Go a pole cest zůstávají dostupné. Po opravě znovu prošlo všech 54 testů.
+
+Finální release po této opravě úspěšně otevřel okno s původními cestami. Složka Downloads zůstávala při kontrole načítaná na pozadí, ale okno reagovalo a umožnilo přechod jinam. Kontextová nabídka seznamu otevřela kontrolní součty vlastního testovacího souboru; snímek potvrdil dva úplné řádky SHA-512 po 64 znacích bez spojovníků. Nativní ukládací dialog nabídl složku zdroje, po uložení přehled potvrdil konkrétní cestu `SHA512SUMS` a systémový `shasum -a 512 -c` tento skutečný UI export úspěšně ověřil. Zdroj `abc` a prázdný soubor zůstaly nezměněné. Vlastní testovací data byla odstraněna, původní cesty (Downloads vlevo, projekt vpravo), dva pravé taby a seznamové pohledy obnoveny. Podpis, Info.plist a `git diff --check` prošly. Kompletní gesto přetahování z předchozí fáze zůstává nepotvrzené.
+
+## Ověření manifestů — 4. prosince 2026
+
+Prošlo všech 58 testů. Nové testy pokrývají relativní i absolutní cesty, opakované záznamy, shodu, změněné a chybějící soubory, načtení exportu SHA-512 s escapovanými znaky, odmítnutí neplatného formátu a zastavení s částečným výsledkem.
+
+V release sestavení nativní dialog otevřel testovací `SHA256SUMS`. Před spuštěním ukázal přehled tři neověřené cesty. Ověření i jeho zopakování zobrazily jednu shodu, jednu neshodu a jednu chybu čtení. Po kontrole byly obnoveny cesty obou panelů a odstraněny vlastní testovací soubory.
+
+## Porovnání obsahu souborů — 4. prosince 2026
+
+Prošlo všech 61 testů. Porovnání obsahu rozpoznalo změnu až za prvním blokem i prázdné soubory. Testy dále ověřily přerušení během čtení a chybu při nahrazení souboru mezi bloky.
+
+V release sestavení režim Údaje zobrazil dvojici s různým časem změny. Režim Obsah souborů označil jinou dvojici se stejnou velikostí a časem, ale odlišnými bajty. Při zobrazení všech položek měla dvojice s různým časem stav Shodný obsah. Výběr označil v obou panelech jen soubor s odlišným obsahem. Původní cesty a taby byly obnoveny.
+
+## Porovnání složek — 4. prosince 2026
+
+Prošlo všech 60 testů. Nové případy ověřují velikost a čas změny, přesné názvy, skryté soubory, kolizi druhu, rozdílné cíle odkazů, speciální položky a chybějící složku. Výběr respektuje filtr a vyžaduje původní taby.
+
+V release sestavení příkaz Mark → Compare folders ukázal změněnou velikost a dva soubory dostupné pouze na jedné straně. Přepínač doplnil pár se shodnými údaji a pár podsložek. Výběr přenesl změněný soubor do výběru obou panelů a jednostranné soubory označil v odpovídajících panelech. Původní cesty a taby byly obnoveny.

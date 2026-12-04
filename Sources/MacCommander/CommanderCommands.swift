@@ -65,7 +65,8 @@ struct CommanderCommands: Commands {
         PlannedMenuItem("Combine…")
         Divider()
         Button("Properties") { model.showProperties() }.keyboardShortcut(.return, modifiers: [.option]).disabled(model.selected.count != 1)
-        PlannedMenuItem("Calculate checksum…")
+        Button("Calculate checksum…") { model.calculateChecksum() }.disabled(!model.canCalculateChecksum)
+        Button("Verify checksum manifest…") { model.chooseChecksumManifest() }.disabled(model.busy || model.manifestRequest != nil)
         PlannedMenuItem("Change permissions…")
         PlannedMenuItem("Change date…")
         Divider()
@@ -105,7 +106,7 @@ struct CommanderCommands: Commands {
         Button("Copy path(s)") { model.copyPaths() }.keyboardShortcut("c", modifiers: [.command, .shift]).disabled(model.selected.isEmpty)
         Button("Paste file(s)") { model.pasteFiles() }.keyboardShortcut("v").disabled(!model.canAddTransfer)
         Divider()
-        PlannedMenuItem("Compare folders")
+        Button("Compare folders") { model.compareFolders() }.disabled(!model.canCompareFolders)
     }
 
     @ViewBuilder private var viewItems: some View {

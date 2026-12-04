@@ -8,7 +8,7 @@ Nabídky **File, Mark, View, Go, Bookmarks** přebírají členění a názvy z 
 
 | Nabídka | Implementováno |
 | --- | --- |
-| File | Nový tab/soubor/složka, otevření v aplikaci, otevření nativně přes macOS, výběr aplikace, nový tab/druhý panel/oba panely, Finder, hledání, ZIP, vlastnosti vybrané položky, původní operace F2–F9, zavření okna F10. |
+| File | Nový tab/soubor/složka, otevření v aplikaci, otevření nativně přes macOS, výběr aplikace, nový tab/druhý panel/oba panely, Finder, hledání, ZIP, vlastnosti vybrané položky, kontrolní součty SHA-256/SHA-512 s průběhem a zastavením, původní operace F2–F9, zavření okna F10. |
 | Mark | Označit/odznačit mezerníkem, masky `*` a `?` a více masek přes `;`, označit vše, odznačit vše, podle přípony a inverze. Kopírování souborů, názvů, názvů bez přípony a celých cest. Vložení souborů do aktivní složky se stejným průběhem a zastavením jako F5. Při kolizi lze pro celou dávku přeskočit nebo ponechat obě; cíle se nepřepisují. |
 | View | Prohození a sjednocení panelů, složky první, skryté soubory a nadřazený řádek, jeden/dva panely, seznam/ikony, řazení podle přípony/názvu/velikosti/data/práv vlastníka, obrácení pořadí, volitelné sloupce a automatická šířka, výpočet velikosti výběru/aktuální složky s průběhem a zastavením, skrytí horní/stavové/příkazové lišty. |
 | Go | Historie zpět/vpřed, nadřazená složka v aktivním/druhém/obou panelech, kořen, domov, upravení cesty, rychlé seznamy historie/tabů/záložek a aktuálně připojené viditelné svazky. Názvy disků jsou načtené ze systému, nikoliv pevně opsané z obrázku. |
@@ -52,10 +52,8 @@ Odhady níže jsou relativní pracnost, ne časový závazek. Každá položka j
 | File / Send by email… | Systémový editor zprávy s přílohami a chybami poskytovatelů. Odeslání musí provést uživatel. | Střední |
 | File / Batch rename… | Náhled změn, masky/číslování, kolize, bezpečné pořadí a zotavení po chybě. | Vysoká |
 | File / Split… a Combine… | Části velkých souborů, průběh, kontrola integrity a chybějících částí, úklid po přerušení. | Střední až vysoká |
-| File / Calculate checksum… | Streamování a volba algoritmu, více souborů, export/ověření součtů, přerušení výpočtu. | Střední |
 | File / Change permissions… | POSIX režimy a ACL, symlinky, rekurze, náhled zásahů, oprávnění a částečné chyby. | Vysoká |
 | File / Change date… | Vytvoření/změna/přístup, časová pásma, dávky a explicitní náhled výsledku. | Střední |
-| Mark / Compare folders | Pravidla porovnání, výsledky v panelech, práce s chybějícími a změněnými soubory. | Střední až vysoká |
 | View / Show tree view | Líné načítání stromu, synchronizace s tabem, symlinky, přístupnost a velké adresáře. | Vysoká |
 | View / Sort by Owner a Group | Načítání a kešování identit, chování na síťových svazcích a úplné sloupce. | Střední |
 | View / Customize command bar… | Registr akcí, editor pořadí, zkratky a ukládání konfigurace. | Střední |
@@ -66,6 +64,14 @@ Odhady níže jsou relativní pracnost, ne časový závazek. Každá položka j
 | Bookmarks / Edit credentials… | Keychain a datový model pro síťová připojení; žádná hesla v běžných preferencích. | Střední až vysoká |
 
 Navazuje [ROADMAP.md](ROADMAP.md). Základní menu nepřidává trvalé mazání, automatické odesílání zpráv ani přepisování existujících cílových souborů.
+
+## Porovnání složek
+
+Mark → Compare folders načte čerstvý seznam přímých položek obou otevřených složek. Respektuje volbu skrytých souborů a páruje názvy přesně včetně velikosti písmen. Režim Údaje porovná velikost a čas změny. Režim Obsah souborů porovnává data v blocích, u různé délky ani u prvního rozdílu nemusí číst zbytek. U odkazů se v obou režimech porovnává zapsaný cíl. Čtení lze zastavit a opakovat. Změna nebo nahrazení zjištěné při čtení vede k chybě. Výběr viditelných rozdílů respektuje aktuální filtry panelů. Rekurzivní průchod a zobrazení konkrétních rozdílů uvnitř souboru zůstávají v plánu.
+
+## Kontrolní součty
+
+File → Calculate checksum… je aktivní pro výběr souborů bez složek a symbolických odkazů. Stejná akce je v kontextové nabídce seznamu i ikon. Přehled nabízí SHA-256/SHA-512, zastavení, opakování, porovnání jednoho souboru se zadaným hexadecimálním součtem a kopírování nebo export úplné dávky bez chyb. Export má absolutní cesty ve formátu systémového `shasum` a nepřepisuje existující cíl. Speciální soubory a změny zdrojů během čtení se hlásí jako chyba. File → Verify checksum manifest… zobrazí cesty z načteného manifestu a umožní spustit, zastavit nebo zopakovat ověření celé dávky. Přehled rozlišuje shodu, neshodu, chybu čtení a neověřené položky. Automatické ověření výsledků přenosu zůstává v plánu.
 
 ## Fronta přenosů
 

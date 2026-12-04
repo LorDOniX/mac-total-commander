@@ -219,6 +219,9 @@ final class CommanderModel {
     var showSearch = false
     var showBookmarks = false
     var sizeRequest: FolderSizeRequest?
+    var checksumRequest: ChecksumRequest?
+    var manifestRequest: ManifestRequest?
+    var comparisonRequest: FolderComparisonRequest?
     var singlePanel = false
     var preferences = Preferences()
     var active: PaneState { activeLeft ? left : right }
