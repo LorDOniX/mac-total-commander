@@ -1,12 +1,13 @@
 import Foundation
 
-public enum TransferKind: Sendable { case copy, move }
+public enum TransferKind: String, Codable, Sendable { case copy, move }
 
 public struct OperationReport: Sendable {
     public var completed: [URL] = []
     public var failures: [String] = []
     public var skipped: [URL] = []
     public var cancelled = false
+    public internal(set) var interrupted = false
     public init() {}
 }
 

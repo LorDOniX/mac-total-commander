@@ -11,7 +11,7 @@ struct CommanderFileTable: NSViewRepresentable {
 
     /// Explicit values make SwiftUI propagate changes into the AppKit view.
     struct Snapshot {
-        let entries: [FileEntry]
+        let listing: FolderTab.Listing
         let selection: Set<URL>
         let parentSelected: Bool
         let active: Bool
@@ -21,11 +21,12 @@ struct CommanderFileTable: NSViewRepresentable {
         let ascending: Bool
         let focusRequest: Int
         let showParent: Bool
+        let recursiveFiles: Bool
         let hiddenColumns: [String]
         let autoSizeColumns: Bool
 
         @MainActor init(model: CommanderModel, tab: FolderTab, isLeft: Bool) {
-            entries = tab.visibleEntries
+            listing = tab.listing
             selection = tab.selection
             parentSelected = tab.parentSelected
             active = model.activeLeft == isLeft
@@ -34,7 +35,8 @@ struct CommanderFileTable: NSViewRepresentable {
             sort = tab.sort
             ascending = tab.ascending
             focusRequest = model.focusRequest
-            showParent = model.preferences.showParent
+            recursiveFiles = tab.recursiveFiles
+            showParent = model.preferences.showParent && !recursiveFiles
             hiddenColumns = model.preferences.hiddenColumns
             autoSizeColumns = model.preferences.autoSizeColumns
         }
@@ -71,13 +73,14 @@ struct CommanderFileTable: NSViewRepresentable {
         let definitions: [(String, String, CGFloat, CGFloat)] = [
             ("icon", "", 24, 24), ("name", "Název", 260, 100),
             ("size", "Velikost", 76, 62), ("modified", "Datum", 134, 118),
-            ("permissions", "Práva", 48, 42)
+            ("permissions", "Práva", 48, 42), ("folder", "Složka", 145, 90)
         ]
         for (key, title, width, minimum) in definitions {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(key))
             column.title = title
             column.width = width
             column.minWidth = minimum
+            column.isHidden = key == "folder"
             column.resizingMask = key == "name" ? [.autoresizingMask, .userResizingMask] : (key == "icon" ? [] : [.userResizingMask])
             if ["name", "size", "modified", "permissions"].contains(key) { column.sortDescriptorPrototype = NSSortDescriptor(key: key, ascending: true) }
             column.headerCell.font = .systemFont(ofSize: 12, weight: .medium)
@@ -111,7 +114,7 @@ struct CommanderFileTable: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         let coordinator = context.coordinator
         coordinator.owner = self
-        let entries = snapshot.entries
+        let listing = snapshot.listing
         let selection = snapshot.selection
         let parentSelected = snapshot.parentSelected
         let active = snapshot.active
@@ -123,19 +126,25 @@ struct CommanderFileTable: NSViewRepresentable {
         guard let table = coordinator.table else { return }
         table.columnAutoresizingStyle = snapshot.autoSizeColumns ? .uniformColumnAutoresizingStyle : .noColumnAutoresizing
         for column in table.tableColumns {
-            column.isHidden = snapshot.hiddenColumns.contains(column.identifier.rawValue) && column.identifier.rawValue != "name" && column.identifier.rawValue != "icon"
+            let key = column.identifier.rawValue
+            column.isHidden = key == "folder" ? !snapshot.recursiveFiles :
+                snapshot.hiddenColumns.contains(key) && key != "name" && key != "icon"
         }
         let changedDirectory = coordinator.directory != directory
-        if coordinator.entries != entries || coordinator.hasParent != hasParent || coordinator.format != format || changedDirectory {
-            coordinator.entries = entries
+        let changedMode = coordinator.recursiveFiles != snapshot.recursiveFiles
+        if coordinator.listingRevision != listing.revision || coordinator.hasParent != hasParent || coordinator.format != format || changedDirectory || changedMode {
+            coordinator.entries = listing.entries
+            coordinator.listingRevision = listing.revision
             coordinator.hasParent = hasParent
             coordinator.format = format
             coordinator.directory = directory
+            coordinator.recursiveFiles = snapshot.recursiveFiles
             table.reloadData()
-            if changedDirectory { table.scrollRowToVisible(0) }
+            if (changedDirectory || changedMode) && table.numberOfRows > 0 { table.scrollRowToVisible(0) }
         }
         let offset = hasParent ? 1 : 0
-        var rows = IndexSet(entries.enumerated().compactMap { selection.contains($0.element.url) ? $0.offset + offset : nil })
+        let selectedIndices = selection.compactMap { listing.indexByURL[$0] }.sorted()
+        var rows = IndexSet(selectedIndices.map { $0 + offset })
         if hasParent && parentSelected && selection.isEmpty { rows.insert(0) }
         // Activation can redraw SwiftUI before AppKit finishes a mouse selection.
         if (!table.isHandlingMouse || changedDirectory) && table.selectedRowIndexes != rows {
@@ -162,8 +171,10 @@ struct CommanderFileTable: NSViewRepresentable {
         var owner: CommanderFileTable
         weak var table: FileListTable?
         var entries: [FileEntry] = []
+        var listingRevision: UUID?
         var directory: URL?
         var hasParent = false
+        var recursiveFiles = false
         var format = Format()
         var updating = false
         var focusRequest = 0
@@ -204,12 +215,21 @@ struct CommanderFileTable: NSViewRepresentable {
                 text.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
             ])
             switch column.identifier.rawValue {
-            case "name": text.stringValue = item?.name ?? ".."
+            case "name":
+                text.stringValue = item?.name ?? ".."
+                text.setAccessibilityLabel(item?.name ?? "Nadřazená složka")
             case "size":
                 text.stringValue = item.map { $0.isDirectory ? "<DIR>" : DisplayFormat.size($0.size, exact: format.exact) } ?? "<DIR>"
                 text.alignment = .right
             case "modified": text.stringValue = item.map { DisplayFormat.date($0.modified, iso: format.iso) } ?? ""
             case "permissions": text.stringValue = item?.ownerPermissions ?? ""
+            case "folder":
+                if let item, let directory {
+                    let parent = item.url.deletingLastPathComponent().path
+                    let prefix = directory.path == "/" ? "/" : directory.path + "/"
+                    text.stringValue = parent == directory.path ? "." :
+                        (parent.hasPrefix(prefix) ? String(parent.dropFirst(prefix.count)) : parent)
+                }
             default: break
             }
             cell.baseColor = item?.name.hasPrefix(".") == true ? .secondaryLabelColor : .labelColor
@@ -289,6 +309,7 @@ struct CommanderFileTable: NSViewRepresentable {
                 add("Kopírovat… · F5", "copy", enabled: model.canAddTransfer)
                 add("Přesunout… · F6", "move", enabled: model.canAddTransfer)
                 add("Přejmenovat… · F2", "rename", enabled: !model.busy && model.selected.count == 1)
+                add("Hromadně přejmenovat…", "batchRename", enabled: !model.busy)
                 add("Do Koše… · F8", "trash", enabled: !model.busy)
                 menu.addItem(.separator())
                 add("Kopírovat cesty", "paths")
@@ -315,6 +336,7 @@ struct CommanderFileTable: NSViewRepresentable {
             case "copy": model.transfer(.copy)
             case "move": model.transfer(.move)
             case "rename": model.rename()
+            case "batchRename": model.showBatchRename()
             case "trash": model.trash()
             case "paths": model.copyPaths()
             case "finder": NSWorkspace.shared.activateFileViewerSelecting(model.selected.map(\.url))

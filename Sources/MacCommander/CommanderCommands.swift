@@ -11,6 +11,7 @@ private struct PlannedMenuItem: View {
 
 struct CommanderCommands: Commands {
     @Bindable var model: CommanderModel
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) { fileItems }
@@ -60,7 +61,9 @@ struct CommanderCommands: Commands {
         Button("Unpack files…") { model.unzip() }.keyboardShortcut("p")
             .disabled(model.busy || model.selected.count != 1 || model.selected.first?.fileExtension != "zip")
         PlannedMenuItem("Send by email…")
-        PlannedMenuItem("Batch rename…")
+        Button("Batch rename…") { model.showBatchRename() }
+            .keyboardShortcut(KeyEquivalent("\u{F709}"), modifiers: [.option])
+            .disabled(model.busy || model.selected.isEmpty)
         PlannedMenuItem("Split…")
         PlannedMenuItem("Combine…")
         Divider()
@@ -80,6 +83,12 @@ struct CommanderCommands: Commands {
             Button("Refresh · F9") { model.refreshAll() }.keyboardShortcut("r", modifiers: [.command, .shift])
         }
         Menu("Transfer queue") {
+            Button("Open transfer manager") { openWindow(id: "transfer-queue") }
+                .keyboardShortcut("j", modifiers: [.command, .shift])
+            Button(model.transferPausedAt == nil ? "Pause current transfer" : "Resume current transfer") {
+                model.toggleActiveTransferPause()
+            }.disabled(model.activeTransfer == nil || model.transferStopping)
+            Divider()
             Toggle("Pause next batches", isOn: Binding(get: { model.transferQueuePaused }, set: { paused in
                 if paused { model.transferQueuePaused = true } else { model.resumeTransfers() }
             }))
@@ -117,8 +126,13 @@ struct CommanderCommands: Commands {
         Toggle("Show hidden files", isOn: $model.preferences.showHidden).keyboardShortcut(".", modifiers: [.command, .shift])
         Toggle("Show parent folder", isOn: $model.preferences.showParent)
         PlannedMenuItem("Show tree view")
+        Toggle("Files in subfolders", isOn: Binding(get: { model.tab.recursiveFiles }, set: { enabled in
+            if enabled != model.tab.recursiveFiles { model.toggleRecursiveFiles() }
+        })).keyboardShortcut("b", modifiers: [.command, .option])
         Toggle("Single panel view", isOn: $model.singlePanel)
-        Button(model.tab.iconView ? "Show list view" : "Show icon view") { model.tab.iconView.toggle() }
+        Button(model.tab.iconView && !model.tab.recursiveFiles ? "Show list view" : "Show icon view") {
+            model.setIconView(!model.tab.iconView || model.tab.recursiveFiles)
+        }
         Divider()
         sortItem("Sort by Extension", .fileExtension, "\u{F706}")
         sortItem("Sort by Name", .name, "\u{F707}")

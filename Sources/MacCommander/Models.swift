@@ -37,9 +37,33 @@ final class Preferences {
 
 @MainActor @Observable
 final class FolderTab: Identifiable {
+    struct Listing {
+        let revision = UUID()
+        let entries: [FileEntry]
+        let indexByURL: [URL: Int]
+
+        init(entries: [FileEntry]) {
+            self.entries = entries
+            var indices: [URL: Int] = [:]
+            indices.reserveCapacity(entries.count)
+            for (index, entry) in entries.enumerated() { indices[entry.url] = index }
+            indexByURL = indices
+        }
+    }
+
+    private struct ListingKey: Equatable {
+        let revision: UUID
+        let query: String
+        let sort: SortField
+        let ascending: Bool
+        let foldersFirst: Bool
+    }
+
     let id = UUID()
     var directory: URL
-    var entries: [FileEntry] = []
+    var entries: [FileEntry] = [] { didSet { entriesRevision = UUID() } }
+    @ObservationIgnored private var entriesRevision = UUID()
+    @ObservationIgnored private var listingCache: (ListingKey, Listing)?
     var selection: Set<URL> = []
     var query = ""
     var filterVisible = false
@@ -47,6 +71,8 @@ final class FolderTab: Identifiable {
     var sort: SortField = .name
     var ascending = true
     var iconView = false
+    private(set) var recursiveFiles = false
+    private(set) var recursiveSkipped = 0
     var pinned = false
     var foldersFirst = true
     var cursorURL: URL?
@@ -56,17 +82,36 @@ final class FolderTab: Identifiable {
     var forward: [URL] = []
     private var generation = UUID()
     private var pendingRefresh: Bool?
+    @ObservationIgnored private var readTask: Task<(entries: [FileEntry], skipped: Int), any Error>?
 
     init(directory: URL) {
         self.directory = directory
         parentSelected = directory.path != "/"
     }
 
-    var visibleEntries: [FileEntry] {
-        DirectoryReader.sorted(entries.filter { query.isEmpty || $0.name.localizedStandardContains(query) }, by: sort, ascending: ascending, foldersFirst: foldersFirst)
+    deinit { readTask?.cancel() }
+
+    var listing: Listing {
+        let source = entries
+        let key = ListingKey(revision: entriesRevision, query: query, sort: sort, ascending: ascending, foldersFirst: foldersFirst)
+        if let (cachedKey, cached) = listingCache, cachedKey == key { return cached }
+        let matching = key.query.isEmpty ? source : source.filter { $0.name.localizedStandardContains(key.query) }
+        let sorted = DirectoryReader.sorted(matching, by: key.sort, ascending: key.ascending, foldersFirst: key.foldersFirst)
+        let listing = Listing(entries: sorted)
+        listingCache = (key, listing)
+        return listing
     }
 
-    var selectedEntries: [FileEntry] { visibleEntries.filter { selection.contains($0.url) } }
+    var visibleEntries: [FileEntry] { listing.entries }
+
+    var selectedEntries: [FileEntry] {
+        guard !selection.isEmpty else { return [] }
+        let listing = listing
+        if selection.count > listing.entries.count / 2 {
+            return listing.entries.filter { selection.contains($0.url) }
+        }
+        return selection.compactMap { listing.indexByURL[$0] }.sorted().map { listing.entries[$0] }
+    }
 
     var presentation: TabPresentation {
         get { TabPresentation(sort: sort, ascending: ascending, iconView: iconView, pinned: pinned) }
@@ -79,26 +124,36 @@ final class FolderTab: Identifiable {
         generation = token
         loading = true
         let location = directory
-        Task {
-            let result = await Task.detached(priority: .userInitiated) {
-                Result { try DirectoryReader.read(location, showHidden: showHidden) }
-            }.value
-            guard generation == token else { return }
+        let recursiveFiles = recursiveFiles
+        let read = Task.detached(priority: recursiveFiles ? .utility : .userInitiated) {
+            if recursiveFiles {
+                let result = try DirectoryReader.readRecursiveFiles(location, showHidden: showHidden)
+                return (entries: result.entries, skipped: result.skipped)
+            }
+            return (entries: try DirectoryReader.read(location, showHidden: showHidden), skipped: 0)
+        }
+        readTask = read
+        Task { [weak self] in
+            let result = await read.result
+            guard let self, self.generation == token else { return }
+            readTask = nil
             loading = false
             switch result {
-            case .success(let files):
-                entries = files
+            case .success(let listing):
+                entries = listing.entries
+                recursiveSkipped = listing.skipped
                 let reconciled = DirectorySelection(selected: selection, cursor: cursorURL, parentSelected: parentSelected,
-                                                     visibleURLs: visibleEntries.map(\.url), hasParent: directory.path != "/")
+                                                     visibleURLs: visibleEntries.map(\.url), hasParent: !recursiveFiles && directory.path != "/")
                 selection = reconciled.selected
                 cursorURL = reconciled.cursor
                 parentSelected = reconciled.parentSelected
                 error = nil
             case .failure(let failure):
                 entries = []
+                recursiveSkipped = 0
                 selection = []
                 cursorURL = nil
-                parentSelected = directory.path != "/"
+                parentSelected = !recursiveFiles && directory.path != "/"
                 error = failure.localizedDescription
             }
             if let next = pendingRefresh {
@@ -108,22 +163,38 @@ final class FolderTab: Identifiable {
         }
     }
 
+    func setRecursiveFiles(_ enabled: Bool, showHidden: Bool) {
+        guard enabled != recursiveFiles else { return }
+        resetListing()
+        recursiveFiles = enabled
+        parentSelected = !enabled && directory.path != "/"
+        refresh(showHidden: showHidden)
+    }
+
     func navigate(_ url: URL, showHidden: Bool, recordHistory: Bool = true) {
         if recordHistory && directory != url {
             back.append(directory)
             forward = []
         }
-        // Invalidate a read of the previous location without letting it block the new one.
+        resetListing()
+        directory = url.standardizedFileURL
+        recursiveFiles = false
+        query = ""
+        parentSelected = directory.path != "/"
+        refresh(showHidden: showHidden)
+    }
+
+    private func resetListing() {
         generation = UUID()
+        readTask?.cancel()
+        readTask = nil
         loading = false
         pendingRefresh = nil
-        directory = url.standardizedFileURL
-        query = ""
+        recursiveSkipped = 0
+        error = nil
         selection = []
         cursorURL = nil
-        parentSelected = directory.path != "/"
         entries = []
-        refresh(showHidden: showHidden)
     }
 
     func goBack(showHidden: Bool) {
@@ -203,13 +274,20 @@ final class CommanderModel {
     var operationTitle = ""
     var transferProgress: TransferProgress?
     var transferStarted = Date()
+    var transferPausedAt: Date?
     var transferStopping = false
+    var transferManagerRequest = 0
     var activeTransfer: QueuedTransfer?
-    var transferQueue: [QueuedTransfer] = []
+    var transferConflict: TransferConflict?
+    var transferRecovery: TransferRecovery?
+    private(set) var transferQueue: [QueuedTransfer] = []
+    var transferQueueStorageIssue: String?
+    @ObservationIgnored private(set) var transferQueueStore: TransferQueueStore?
     var transferHistory: [FinishedTransfer] = []
     var transferQueuePaused = false
-    @ObservationIgnored var transferExecutor: TransferExecutor = { job, cancellation, progress in
-        FileOperations.transfer(job.sources, to: job.destination, kind: job.kind, collision: job.collision, cancellation: cancellation, progress: progress)
+    @ObservationIgnored var transferExecutor: TransferExecutor = { job, cancellation, checkpoint, progress in
+        FileOperations.transfer(job.sources, to: job.destination, kind: job.kind, collision: job.collision,
+                                verifyCopy: job.verifyCopy, cancellation: cancellation, beforeItem: checkpoint, progress: progress)
     }
     @ObservationIgnored var transferCancellation: TransferCancellation?
     @ObservationIgnored var terminateAfterTransfer = false
@@ -222,6 +300,7 @@ final class CommanderModel {
     var checksumRequest: ChecksumRequest?
     var manifestRequest: ManifestRequest?
     var comparisonRequest: FolderComparisonRequest?
+    var batchRenameRequest: BatchRenameRequest?
     var singlePanel = false
     var preferences = Preferences()
     var active: PaneState { activeLeft ? left : right }
@@ -236,7 +315,7 @@ final class CommanderModel {
                      leftViews: left.tabs.map(\.presentation), rightViews: right.tabs.map(\.presentation), activeLeft: activeLeft)
     }
 
-    init() {
+    init(queueStore: TransferQueueStore? = nil) {
         let saved = UserDefaults.standard.data(forKey: "session").flatMap { try? JSONDecoder().decode(SavedSession.self, from: $0) }
         left = PaneState(paths: saved?.left ?? [])
         right = PaneState(paths: saved?.right ?? [])
@@ -247,6 +326,35 @@ final class CommanderModel {
             left.selectedID = left.tabs[min(max(saved.leftIndex, 0), left.tabs.count - 1)].id
             right.selectedID = right.tabs[min(max(saved.rightIndex, 0), right.tabs.count - 1)].id
         }
+        if let queueStore {
+            do {
+                let saved = try queueStore.restore()
+                transferQueue = saved.waiting
+                transferRecovery = saved.active
+                transferQueuePaused = !transferQueue.isEmpty || transferRecovery != nil
+                transferQueueStore = queueStore
+                if transferQueuePaused { message = "Obnovená fronta čeká na spuštění." }
+            } catch {
+                transferQueueStorageIssue = "Uloženou frontu nelze načíst. Nové dávky zůstanou v paměti. \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func saveWaitingTransfers(_ waiting: [QueuedTransfer], beginning job: QueuedTransfer? = nil, resolvingRecovery: Bool = false) -> Bool {
+        if let transferQueueStore {
+            do {
+                if let job { try transferQueueStore.begin(job, waiting: waiting) }
+                else if resolvingRecovery { try transferQueueStore.resolveRecovery(waiting: waiting) }
+                else { try transferQueueStore.save(waiting) }
+                transferQueueStorageIssue = nil
+            } catch {
+                transferQueuePaused = true
+                transferQueueStorageIssue = "Změnu fronty se nepodařilo uložit. \(error.localizedDescription)"
+                return false
+            }
+        }
+        transferQueue = waiting
+        return true
     }
 
     func saveSession() {
@@ -340,20 +448,35 @@ final class CommanderModel {
         alert.informativeText = "Počet položek: \(sources.count). Cílová složka:"
         alert.addButton(withTitle: busy || transferQueuePaused ? "Zařadit do fronty" : (kind == .copy ? "Kopírovat" : "Přesunout"))
         alert.addButton(withTitle: "Zrušit")
+        let queueButton = alert.addButton(withTitle: "Zařadit a otevřít frontu [F2]")
+        queueButton.keyEquivalent = "\u{F705}"
+        queueButton.keyEquivalentModifierMask = []
+        let offset: CGFloat = kind == .copy ? 30 : 0
         let field = NSTextField(string: other.current.directory.path)
-        field.frame = NSRect(x: 0, y: 58, width: 440, height: 24)
-        let label = NSTextField(labelWithString: "Při shodě názvu (pro celou dávku):")
-        label.frame = NSRect(x: 0, y: 31, width: 440, height: 20)
-        let choice = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 440, height: 27))
-        choice.addItems(withTitles: ["Přeskočit existující", "Ponechat obě – přidat číslo do názvu"])
-        let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 440, height: 82))
+        field.frame = NSRect(x: 0, y: 58 + offset, width: 440, height: 24)
+        let label = NSTextField(labelWithString: "Při shodě názvu:")
+        label.frame = NSRect(x: 0, y: 31 + offset, width: 440, height: 20)
+        let choice = NSPopUpButton(frame: NSRect(x: 0, y: offset, width: 440, height: 27))
+        choice.addItems(withTitles: ["Zeptat se u každé kolize", "Přeskočit existující", "Ponechat obě – přidat číslo do názvu"])
+        choice.setAccessibilityLabel("Postup při shodě názvu")
+        let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 440, height: 82 + offset))
         for view in [field, label, choice] { accessory.addSubview(view) }
+        let verify = NSButton(checkboxWithTitle: "Ověřit obsah kopie před dokončením", target: nil, action: nil)
+        if kind == .copy {
+            verify.frame = NSRect(x: 0, y: 0, width: 440, height: 24)
+            verify.toolTip = "Po kopírování přečte zdroj i dočasnou kopii. U velkých souborů přenos potrvá déle."
+            accessory.addSubview(verify)
+        }
         alert.accessoryView = accessory
         alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let response = alert.runModal()
+        guard response == .alertFirstButtonReturn || response == .alertThirdButtonReturn else { return }
         do {
             let destination = try DirectoryReader.directory(at: field.stringValue, relativeTo: other.current.directory)
-            startTransfer(sources, to: destination, kind: kind, collision: choice.indexOfSelectedItem == 0 ? .skip : .keepBoth)
+            let policies: [TransferCollision] = [.ask, .skip, .keepBoth]
+            startTransfer(sources, to: destination, kind: kind, collision: policies[max(0, choice.indexOfSelectedItem)],
+                          verifyCopy: kind == .copy && verify.state == .on)
+            if response == .alertThirdButtonReturn { transferManagerRequest += 1 }
         } catch { alertMessage = error.localizedDescription }
     }
 
@@ -459,5 +582,14 @@ final class CommanderModel {
 
     func syncOtherPanel() { other.current.navigate(tab.directory, showHidden: preferences.showHidden) }
     func switchPanel() { activeLeft.toggle(); focusRequest += 1 }
+    func toggleRecursiveFiles() {
+        tab.setRecursiveFiles(!tab.recursiveFiles, showHidden: preferences.showHidden)
+        focusRequest += 1
+    }
+    func setIconView(_ enabled: Bool) {
+        tab.iconView = enabled
+        tab.setRecursiveFiles(false, showHidden: preferences.showHidden)
+        focusRequest += 1
+    }
     func swapPanels() { let temporary = left; left = right; right = temporary; activeLeft.toggle() }
 }

@@ -99,13 +99,26 @@ struct NativeDropDestinationTests {
         try fm.createDirectory(at: source, withIntermediateDirectories: true)
         try fm.createDirectory(at: target, withIntermediateDirectories: false)
         let file = source.appendingPathComponent("file.txt")
+        let otherFile = source.appendingPathComponent("druhý soubor.txt")
         try Data("native drag".utf8).write(to: file)
+        try Data("výběr s mezerami".utf8).write(to: otherFile)
         let model = CommanderModel()
         model.left = PaneState(paths: [source.path])
         model.right = PaneState(paths: [target.path])
         let drag = FileDragInfo()
         defer { drag.draggingPasteboard.releaseGlobally() }
-        #expect(drag.draggingPasteboard.writeObjects([file as NSURL]))
+        let tab = model.left.current
+        let table = CommanderFileTable(model: model, tab: tab, isLeft: true, snapshot: .init(model: model, tab: tab, isLeft: true))
+        let sender = table.makeCoordinator()
+        sender.entries = try [FileEntry(url: file), FileEntry(url: otherFile)]
+        sender.hasParent = true
+        let nativeTable = NSTableView()
+        #expect(sender.tableView(nativeTable, pasteboardWriterForRow: 0) == nil)
+        let writers = [1, 2].compactMap { sender.tableView(nativeTable, pasteboardWriterForRow: $0) }
+        #expect(writers.count == 2)
+        #expect(drag.draggingPasteboard.writeObjects(writers))
+        let finderCompatible = drag.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+        #expect(finderCompatible?.map(\.path) == [file.path, otherFile.path])
         let receiver = FileDropScrollView()
         receiver.validateFiles = { urls in
             model.canReceiveFileDrop && (try? FileDropPlan(sources: urls, destination: target)) != nil
@@ -120,6 +133,7 @@ struct NativeDropDestinationTests {
         #expect(!model.busy)
         #expect(model.alertMessage == nil)
         #expect(try Data(contentsOf: file) == Data(contentsOf: target.appendingPathComponent("file.txt")))
+        #expect(try Data(contentsOf: otherFile) == Data(contentsOf: target.appendingPathComponent(otherFile.lastPathComponent)))
         drag.draggingSourceOperationMask = .move
         #expect(receiver.draggingEntered(drag).isEmpty)
         #expect(!receiver.prepareForDragOperation(drag))

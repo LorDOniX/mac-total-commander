@@ -5,7 +5,7 @@ import SwiftUI
 @main
 struct CommanderApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var model = CommanderModel()
+    @State private var model = CommanderModel(queueStore: .applicationSupport)
 
     var body: some Scene {
         Window("Mac Commander", id: "commander") {
@@ -15,6 +15,10 @@ struct CommanderApp: App {
         }
         .defaultSize(width: 1360, height: 840)
         .commands { CommanderCommands(model: model) }
+        Window("Fronta přenosů", id: "transfer-queue") {
+            TransferManagerView(model: model)
+        }
+        .defaultSize(width: 810, height: 460)
         Settings { PreferencesView(preferences: model.preferences, chooseEditor: model.chooseEditor) }
     }
 }
@@ -26,7 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let model, model.busy else { return .terminateNow }
         if model.transferCancellation != nil {
             model.terminateAfterTransfer = true
-            model.stopAllTransfers()
+            model.cancelTransfer()
             return .terminateLater
         }
         model.message = "Počkejte na dokončení souborové operace."

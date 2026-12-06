@@ -84,7 +84,7 @@ struct FolderComparisonTests {
             }
         })
         #expect(duringChange.rows.map(\.status) == [.sameContent, .readError])
-        #expect(duringChange.rows.last?.contentError?.contains("změnil") == true)
+        #expect(duringChange.rows.last?.readError?.contains("změnil") == true)
 
         let stop = ChecksumCancellation()
         #expect(throws: CancellationError.self) {
@@ -93,5 +93,58 @@ struct FolderComparisonTests {
                 if value.bytesCompared > 0 { stop.cancel() }
             })
         }
+    }
+
+    @Test func recursiveComparisonUsesRelativePathsAndSummarizesUnpairedBranches() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("compare-tree-\(UUID().uuidString)")
+        let left = root.appendingPathComponent("left")
+        let right = root.appendingPathComponent("right")
+        defer { try? fm.removeItem(at: root) }
+        for side in [left, right] {
+            for path in ["a/deep", "b"] {
+                try fm.createDirectory(at: side.appendingPathComponent(path), withIntermediateDirectories: true)
+            }
+            try Data("same".utf8).write(to: side.appendingPathComponent("b/entry.txt"))
+            try fm.createSymbolicLink(atPath: side.appendingPathComponent("a/loop").path, withDestinationPath: "..")
+        }
+        try Data("abc".utf8).write(to: left.appendingPathComponent("a/deep/entry.txt"))
+        try Data("xyz".utf8).write(to: right.appendingPathComponent("a/deep/entry.txt"))
+        try Data().write(to: left.appendingPathComponent("a/.hidden"))
+        try fm.createDirectory(at: left.appendingPathComponent("a/one-sided"), withIntermediateDirectories: false)
+        try Data().write(to: left.appendingPathComponent("a/one-sided/child.txt"))
+        try fm.createDirectory(at: left.appendingPathComponent("a/conflict"), withIntermediateDirectories: false)
+        try Data().write(to: right.appendingPathComponent("a/conflict"))
+
+        let report = try FolderComparison.read(left: left, right: right, showHidden: false, mode: .contents, includeSubfolders: true)
+        let byPath = Dictionary(uniqueKeysWithValues: report.rows.map { ($0.relativePath, $0.status) })
+        #expect(byPath == [
+            "a": .scannedFolder, "a/deep": .scannedFolder, "a/deep/entry.txt": .differentContent,
+            "a/loop": .sameMetadata, "a/one-sided": .onlyLeft, "a/conflict": .differentType,
+            "b": .scannedFolder, "b/entry.txt": .sameContent
+        ])
+        let hidden = try FolderComparison.read(left: left, right: right, showHidden: true, includeSubfolders: true)
+        #expect(hidden.rows.first { $0.relativePath == "a/.hidden" }?.status == .onlyLeft)
+    }
+
+    @Test func changedBranchReportsReadErrorWithoutClassifyingItsChildrenAsMissing() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("compare-branch-\(UUID().uuidString)")
+        let left = root.appendingPathComponent("left")
+        let right = root.appendingPathComponent("right")
+        let branch = right.appendingPathComponent("branch")
+        defer { try? fm.removeItem(at: root) }
+        for side in [left, right] {
+            try fm.createDirectory(at: side.appendingPathComponent("branch"), withIntermediateDirectories: true)
+        }
+        try Data().write(to: left.appendingPathComponent("branch/child"))
+        let report = try FolderComparison.read(left: left, right: right, showHidden: true, includeSubfolders: true, progress: { value in
+            if value.currentName == "branch" {
+                try? FileManager.default.removeItem(at: branch)
+                try? FileManager.default.createSymbolicLink(at: branch, withDestinationURL: left)
+            }
+        })
+        #expect(report.rows.map(\.status) == [.readError])
+        #expect(report.rows.first?.readError?.contains(branch.path) == true)
     }
 }

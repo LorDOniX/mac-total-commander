@@ -99,6 +99,20 @@ struct DirectoryMonitorTests {
         #expect(!DirectoryMonitor.affectsListing(eventPath: "/folder/deep", directoryPath: "/"))
     }
 
+    @Test func recursiveListingReceivesChangesFromNestedFolders() async throws {
+        let fm = FileManager()
+        let root = fm.temporaryDirectory.appendingPathComponent("commander-observation-flat-\(UUID().uuidString)")
+            .resolvingSymlinksInPath()
+        let nested = root.appendingPathComponent("one/two")
+        try fm.createDirectory(at: nested, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let recorded = RecordedDirectoryChanges()
+        let monitor = try DirectoryMonitor(directories: [root], recursiveDirectories: [root]) { recorded.record($0) }
+        defer { monitor.cancel() }
+        try Data("nested".utf8).write(to: nested.appendingPathComponent("new.txt"))
+        #expect(await waitFor { recorded.contains(root) })
+    }
+
     @Test func selectionSurvivesReorderingAndLosesOnlyDeletedURLs() {
         let a = URL(fileURLWithPath: "/folder/a")
         let b = URL(fileURLWithPath: "/folder/b")

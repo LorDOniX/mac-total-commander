@@ -21,6 +21,54 @@ enum RegularFile {
         return (handle, info)
     }
 
+    static func contentsMatch(_ left: URL, _ right: URL, isCancelled: @Sendable () -> Bool,
+                                      progress: (Int64, Int64) -> Void) throws -> Bool {
+        if isCancelled() { throw CancellationError() }
+        let (leftHandle, leftInfo) = try open(left)
+        defer { try? leftHandle.close() }
+        let (rightHandle, rightInfo) = try open(right)
+        defer { try? rightHandle.close() }
+        var match = leftInfo.st_size == rightInfo.st_size
+        var compared: Int64 = 0
+        while match && compared < leftInfo.st_size {
+            if isCancelled() { throw CancellationError() }
+            let count = Int(min(1_048_576, leftInfo.st_size - compared))
+            let a = try readBlock(leftHandle, count: count, isCancelled: isCancelled)
+            let b = try readBlock(rightHandle, count: count, isCancelled: isCancelled)
+            match = a == b
+            compared += Int64(count)
+            progress(compared, leftInfo.st_size)
+        }
+        if isCancelled() { throw CancellationError() }
+        try checkUnchanged(left, descriptor: leftHandle.fileDescriptor, initial: leftInfo)
+        try checkUnchanged(right, descriptor: rightHandle.fileDescriptor, initial: rightInfo)
+        return match
+    }
+
+    private static func readBlock(_ handle: FileHandle, count: Int, isCancelled: @Sendable () -> Bool) throws -> Data {
+        var bytes = Data()
+        while bytes.count < count {
+            if isCancelled() { throw CancellationError() }
+            guard let block = try handle.read(upToCount: count - bytes.count), !block.isEmpty else {
+                throw changedError()
+            }
+            if bytes.isEmpty { bytes = block } else { bytes.append(block) }
+        }
+        return bytes
+    }
+
+    /// Returns nil for oversized content, including a file that grows during the read.
+    static func readToLimit(_ handle: FileHandle, limit: Int) throws -> Data? {
+        var data = Data()
+        while data.count <= limit {
+            try Task.checkCancellation()
+            let count = min(65_536, limit + 1 - data.count)
+            guard let block = try handle.read(upToCount: count), !block.isEmpty else { return data }
+            data.append(block)
+        }
+        return nil
+    }
+
     static func checkUnchanged(_ url: URL, descriptor: Int32, initial: stat) throws {
         var final = stat()
         var path = stat()

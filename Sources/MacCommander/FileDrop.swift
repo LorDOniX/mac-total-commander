@@ -21,19 +21,7 @@ extension CommanderModel {
     /// Shared by paste and drop, so collision handling and cancellation stay identical.
     func copyFiles(_ sources: [URL], to destination: URL) {
         guard canAddTransfer, !sources.isEmpty else { return }
-        var collision: TransferCollision = .skip
-        if sources.contains(where: { FileOperations.exists(destination.appendingPathComponent($0.lastPathComponent)) }) {
-            let alert = NSAlert()
-            alert.messageText = "V cíli už existují položky stejného názvu"
-            alert.informativeText = "Počet položek: \(sources.count)\nCíl: \(destination.path)\n\nVolba pro celou dávku při shodě názvu:"
-            alert.addButton(withTitle: "Přeskočit existující")
-            alert.addButton(withTitle: "Ponechat obě")
-            alert.addButton(withTitle: "Zrušit")
-            let response = alert.runModal()
-            guard response == .alertFirstButtonReturn || response == .alertSecondButtonReturn else { return }
-            collision = response == .alertFirstButtonReturn ? .skip : .keepBoth
-        }
-        startTransfer(sources, to: destination, kind: .copy, collision: collision)
+        startTransfer(sources, to: destination, kind: .copy, collision: .ask)
     }
 }
 

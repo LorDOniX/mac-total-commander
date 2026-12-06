@@ -7,11 +7,46 @@ struct SearchView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var includeHidden = false
+    @State private var showFilters = false
+    @State private var nameMode: SearchCriteria.NameMode = .contains
+    @State private var kind: SearchCriteria.Kind = .any
+    @State private var minimumSize = ""
+    @State private var maximumSize = ""
+    @State private var unit: SizeUnit = .kib
+    @State private var hasStartDate = false
+    @State private var hasEndDate = false
+    @State private var startDate = Date()
+    @State private var endDate = Date()
+    @State private var content = ""
+    @State private var contentCaseSensitive = false
     @State private var results: [FileEntry] = []
+    @State private var textMatches: [URL: SearchReport.TextMatch] = [:]
     @State private var task: Task<SearchReport, Error>?
     @State private var generation = UUID()
     @State private var searching = false
-    @State private var status = "Hledá podle části názvu včetně podsložek."
+    @State private var status = "Hledání prochází i podsložky."
+
+    private enum SizeUnit: Int64, CaseIterable {
+        case bytes = 1, kib = 1_024, mib = 1_048_576, gib = 1_073_741_824
+        var title: String {
+            switch self {
+            case .bytes: "B"
+            case .kib: "KiB"
+            case .mib: "MiB"
+            case .gib: "GiB"
+            }
+        }
+    }
+
+    private var hasFilters: Bool {
+        kind != .any || hasStartDate || hasEndDate || !content.isEmpty ||
+            !minimumSize.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            !maximumSize.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var canSearch: Bool {
+        hasFilters || !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -22,13 +57,18 @@ struct SearchView: View {
             }
             Text(root.path).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary).textSelection(.enabled)
             HStack {
-                TextField("Část názvu souboru nebo složky", text: $query).textFieldStyle(.roundedBorder).onSubmit(startSearch)
-                Toggle("Skryté", isOn: $includeHidden).toggleStyle(.checkbox)
+                TextField("Název souboru nebo složky", text: $query,
+                          prompt: Text(verbatim: nameMode == .mask ? "Maska, např. *.txt;*.md" : "Část názvu souboru nebo složky"))
+                    .textFieldStyle(.roundedBorder).onSubmit(startSearch).disabled(searching)
+                Toggle("Skryté", isOn: $includeHidden).toggleStyle(.checkbox).disabled(searching)
                 if searching {
                     Button("Zastavit") { stopSearch() }
                 } else {
-                    Button("Hledat", action: startSearch).buttonStyle(.borderedProminent).disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button("Hledat", action: startSearch).buttonStyle(.borderedProminent).disabled(!canSearch)
                 }
+            }
+            DisclosureGroup(hasFilters || nameMode == .mask ? "Rozšířené filtry (aktivní)" : "Rozšířené filtry", isExpanded: $showFilters) {
+                filters.padding(.top, 8).disabled(searching)
             }
             List(results) { item in
                 HStack(spacing: 10) {
@@ -36,6 +76,11 @@ struct SearchView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(item.name).fontWeight(.medium)
                         Text(item.url.deletingLastPathComponent().path).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        if let match = textMatches[item.url] {
+                            Text("Řádek \(match.line) · \(match.snippet)")
+                                .font(.system(.caption, design: .monospaced))
+                                .lineLimit(1).textSelection(.enabled)
+                        }
                     }
                     Spacer()
                     Button("Přejít") { reveal(item.url) }
@@ -50,17 +95,96 @@ struct SearchView: View {
         .onDisappear { stopSearch() }
     }
 
+    private var filters: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 18) {
+                Picker("Název", selection: $nameMode) {
+                    Text("Část názvu").tag(SearchCriteria.NameMode.contains)
+                    Text("Maska").tag(SearchCriteria.NameMode.mask)
+                }.fixedSize()
+                Picker("Typ", selection: $kind) {
+                    Text("Všechny položky").tag(SearchCriteria.Kind.any)
+                    Text("Soubory").tag(SearchCriteria.Kind.files)
+                    Text("Složky").tag(SearchCriteria.Kind.directories)
+                    Text("Symbolické odkazy").tag(SearchCriteria.Kind.links)
+                }.fixedSize()
+            }
+            HStack(spacing: 8) {
+                Text("Velikost souboru")
+                TextField("Od", text: $minimumSize).accessibilityLabel("Minimální velikost")
+                TextField("Do", text: $maximumSize).accessibilityLabel("Maximální velikost")
+                Picker("Jednotka velikosti", selection: $unit) {
+                    ForEach(SizeUnit.allCases, id: \.self) { Text($0.title).tag($0) }
+                }.labelsHidden().fixedSize()
+                Spacer()
+            }.textFieldStyle(.roundedBorder)
+            HStack(spacing: 10) {
+                Toggle("Změněno od", isOn: $hasStartDate)
+                DatePicker("První den", selection: $startDate, displayedComponents: .date).labelsHidden().disabled(!hasStartDate)
+                Toggle("do", isOn: $hasEndDate).accessibilityLabel("Změněno do")
+                DatePicker("Poslední den", selection: $endDate, displayedComponents: .date).labelsHidden().disabled(!hasEndDate)
+            }.toggleStyle(.checkbox)
+            HStack(spacing: 10) {
+                TextField("Text v souboru", text: $content).textFieldStyle(.roundedBorder)
+                    .help("Hledá po řádcích v textových souborech UTF-8 do 8 MiB.")
+                    .onSubmit(startSearch)
+                Toggle("Rozlišovat velikost písmen", isOn: $contentCaseSensitive).toggleStyle(.checkbox)
+                    .disabled(content.isEmpty)
+            }
+        }
+    }
+
+    private func size(_ input: String) throws -> Int64? {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return nil }
+        let message = CommanderError.message("Velikost zadejte jako celé nezáporné číslo ve zvolené jednotce.")
+        guard let value = Int64(trimmed), value >= 0 else { throw message }
+        let bytes = value.multipliedReportingOverflow(by: unit.rawValue)
+        guard !bytes.overflow else { throw message }
+        return bytes.partialValue
+    }
+
+    private func makeCriteria() throws -> SearchCriteria {
+        let calendar = Calendar.current
+        var criteria = SearchCriteria()
+        criteria.name = query
+        criteria.nameMode = nameMode
+        criteria.kind = kind
+        criteria.content = content
+        criteria.contentCaseSensitive = contentCaseSensitive
+        criteria.minimumBytes = try size(minimumSize)
+        criteria.maximumBytes = try size(maximumSize)
+        if hasStartDate { criteria.modifiedOnOrAfter = calendar.startOfDay(for: startDate) }
+        if hasEndDate {
+            guard let nextDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: endDate)) else {
+                throw CommanderError.message("Koncové datum nelze použít.")
+            }
+            criteria.modifiedBefore = nextDay
+        }
+        return criteria
+    }
+
     private func startSearch() {
-        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard canSearch, !searching else { return }
+        let criteria: SearchCriteria
+        do {
+            criteria = try makeCriteria()
+        } catch {
+            results = []
+            textMatches = [:]
+            status = error.localizedDescription
+            return
+        }
         task?.cancel()
         let token = UUID()
         generation = token
         results = []
+        textMatches = [:]
         searching = true
         status = "Prohledávání…"
-        let searchRoot = root, text = query, hidden = includeHidden
+        let searchRoot = root, hidden = includeHidden
         let worker = Task.detached(priority: .userInitiated) {
-            try SearchService.search(in: searchRoot, query: text, showHidden: hidden)
+            try SearchService.search(in: searchRoot, criteria: criteria, showHidden: hidden)
         }
         task = worker
         Task { @MainActor in
@@ -68,8 +192,10 @@ struct SearchView: View {
                 let report = try await worker.value
                 guard generation == token else { return }
                 results = DirectoryReader.sorted(report.matches, by: .name, ascending: true)
-                status = "Nalezeno: \(results.count)" + (report.reachedLimit ? " · Dosažen limit 2 000, upřesněte název." : "") +
-                    (report.skippedDirectories > 0 ? " · Nepřístupné položky: \(report.skippedDirectories)" : "")
+                textMatches = report.textMatches
+                status = "Nalezeno: \(results.count)" + (report.reachedLimit ? " · Dosažen limit 2 000, upřesněte filtry." : "") +
+                    (report.skippedDirectories > 0 ? " · Nepřístupné položky: \(report.skippedDirectories)" : "") +
+                    (report.skippedContents > 0 ? " · Vynecháno kvůli formátu nebo velikosti nad 8 MiB: \(report.skippedContents)" : "")
             } catch {
                 guard generation == token else { return }
                 status = error is CancellationError ? "Hledání zastaveno." : error.localizedDescription

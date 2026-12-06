@@ -79,6 +79,17 @@ struct FolderContents<TabBar: View>: View {
             pathBar
             if showTabs { tabBar() }
             if tab.filterVisible || !tab.query.isEmpty { filterBar }
+            if tab.recursiveFiles {
+                HStack {
+                    Label("Soubory včetně podsložek", systemImage: "list.bullet.indent")
+                    if tab.recursiveSkipped > 0 {
+                        Text("Nedostupné položky: \(tab.recursiveSkipped)").foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Zavřít") { activate(); model.toggleRecursiveFiles() }
+                        .accessibilityLabel("Vypnout rekurzivní výpis souborů")
+                }.font(.system(size: 12)).padding(.horizontal, 8).padding(.bottom, 4)
+            }
             if let error = tab.error {
                 ContentUnavailableView {
                     Label("Složku nelze načíst", systemImage: "folder.badge.questionmark")
@@ -88,7 +99,7 @@ struct FolderContents<TabBar: View>: View {
                 }
             } else {
                 Group {
-                    if tab.iconView { iconGrid } else { fileTable }
+                    if tab.iconView && !tab.recursiveFiles { iconGrid } else { fileTable }
                 }
                 .overlay(Rectangle().strokeBorder(CommanderStyle.border, lineWidth: 1))
                 .overlay {
@@ -102,15 +113,11 @@ struct FolderContents<TabBar: View>: View {
             }
         }
         .background(CommanderStyle.chrome)
-        .onAppear {
-            path = tab.directory.path
-            if isActive && tab.iconView {
-                DispatchQueue.main.async {
-                    if model.active.current.id == tab.id { filesFocused = true }
-                }
-            }
+        .onAppear { path = tab.directory.path }
+        .onChange(of: tab.directory) { _, value in
+            path = value.path
+            gridAnchor = nil
         }
-        .onChange(of: tab.directory) { _, value in path = value.path }
         .onChange(of: tab.query) { _, _ in tab.selection.formIntersection(Set(tab.visibleEntries.map(\.url))) }
         .onChange(of: model.focusRequest) { _, _ in if isActive { filesFocused = true } }
         .onChange(of: filesFocused) { _, value in if value { activate() } }
@@ -197,57 +204,109 @@ struct FolderContents<TabBar: View>: View {
 
     private var fileTable: some View {
         CommanderFileTable(model: model, tab: tab, isLeft: isLeft, snapshot: .init(model: model, tab: tab, isLeft: isLeft))
+    }
 
+    private var gridParent: URL? {
+        guard model.preferences.showParent, tab.directory.path != "/" else { return nil }
+        return tab.directory.deletingLastPathComponent()
     }
 
     private var iconGrid: some View {
         GeometryReader { geometry in
             ScrollViewReader { proxy in
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 10)], spacing: 12) {
-                    ForEach(tab.visibleEntries) { item in
-                        VStack(spacing: 6) {
-                            FileIcon(item: item, size: 44)
-                            Text(item.name).font(.system(size: 12)).lineLimit(2).multilineTextAlignment(.center).frame(height: 32)
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 10)], spacing: 12) {
+                        if let parent = gridParent { parentTile(parent) }
+                        ForEach(tab.visibleEntries) { item in
+                            fileTile(item)
                         }
-                        .frame(maxWidth: .infinity).padding(8)
-                        .background(tab.selection.contains(item.url) ? Color.accentColor.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(tab.selection.contains(item.url) ? Color.accentColor.opacity(0.65) : .clear))
-                        .contentShape(Rectangle())
-                        .onTapGesture(count: 2) { activate(); model.open(item, in: tab) }
-                        .onTapGesture { activate(); filesFocused = true; selectGrid(item.url) }
-                        .highPriorityGesture(TapGesture().modifiers(.command).onEnded {
-                            activate(); filesFocused = true; selectGrid(item.url, modifiers: .command)
-                        })
-                        .highPriorityGesture(TapGesture().modifiers(.shift).onEnded {
-                            activate(); filesFocused = true; selectGrid(item.url, modifiers: .shift)
-                        })
-                        .contextMenu { contextActions(tab.selection.contains(item.url) ? tab.selection : [item.url]) }
-                        .id(item.url)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityLabel(item.name)
-                        .accessibilityAddTraits(tab.selection.contains(item.url) ? [.isButton, .isSelected] : [.isButton])
-                        .accessibilityAction { activate(); filesFocused = true; selectGrid(item.url) }
-                        .accessibilityAction(named: "Přidat nebo odebrat z výběru") { activate(); selectGrid(item.url, modifiers: .command) }
-                        .accessibilityAction(named: "Otevřít") { activate(); model.open(item, in: tab) }
-                    }
-                }.padding(14)
-            }.background(Color.white)
-            .onDrop(of: [UTType.fileURL], delegate: PanelFileDrop(model: model, destination: tab.directory, targeted: $fileDropTargeted))
-            .overlay { if fileDropTargeted { Rectangle().strokeBorder(CommanderStyle.blue, lineWidth: 3).allowsHitTesting(false) } }
-            .help("Přetažení kopíruje do otevřené složky. Celý výběr lze přetahovat ze seznamu; pro přesun použijte F6.")
-            .focusable().focused($filesFocused)
-            .onChange(of: gridAnchor) { _, value in if let value { proxy.scrollTo(value) } }
-            .onKeyPress(.leftArrow) { moveGrid(-1); return .handled }
-            .onKeyPress(.rightArrow) { moveGrid(1); return .handled }
-            .onKeyPress(.upArrow) { moveGrid(-max(1, Int((geometry.size.width - 18) / 110))); return .handled }
-            .onKeyPress(.downArrow) { moveGrid(max(1, Int((geometry.size.width - 18) / 110))); return .handled }
-            .onKeyPress("a", phases: .down) { key in
-                guard key.modifiers.contains(.command) else { return .ignored }
-                tab.selection = Set(tab.visibleEntries.map(\.url)); return .handled
-            }
+                    }.padding(14)
+                }
+                .background(Color.white)
+                .onDrop(of: [UTType.fileURL], delegate: PanelFileDrop(model: model, destination: tab.directory, targeted: $fileDropTargeted))
+                .overlay { if fileDropTargeted { Rectangle().strokeBorder(CommanderStyle.blue, lineWidth: 3).allowsHitTesting(false) } }
+                .help("Přetažení kopíruje do otevřené složky. Celý výběr lze přetahovat ze seznamu; pro přesun použijte F6.")
+                .focusable().focused($filesFocused)
+                .onChange(of: tab.iconView, initial: true) { _, iconView in
+                    if iconView && isActive { filesFocused = true }
+                }
+                .onChange(of: tab.cursorURL) { _, value in if let value { proxy.scrollTo(value) } }
+                .onChange(of: tab.parentSelected) { _, selected in
+                    if selected, let parent = gridParent { proxy.scrollTo(parent, anchor: .top) }
+                }
+                .onChange(of: gridParent) { _, parent in
+                    if let parent { proxy.scrollTo(parent, anchor: .top) }
+                }
+                .onKeyPress(.leftArrow) { moveGrid(-1); return .handled }
+                .onKeyPress(.rightArrow) { moveGrid(1); return .handled }
+                .onKeyPress(.upArrow) { moveGrid(-max(1, Int((geometry.size.width - 18) / 110))); return .handled }
+                .onKeyPress(.downArrow) { moveGrid(max(1, Int((geometry.size.width - 18) / 110))); return .handled }
+                .onKeyPress("a", phases: .down) { key in
+                    guard key.modifiers.contains(.command) else { return .ignored }
+                    model.markAll()
+                    return .handled
+                }
             }
         }
+    }
+
+    private func parentTile(_ parent: URL) -> some View {
+        let selected = tab.parentSelected && tab.selection.isEmpty
+        let open = {
+            navigate(parent)
+            filesFocused = true
+        }
+        let select = {
+            activate()
+            filesFocused = true
+            selectGridParent()
+        }
+        return tileLabel("..", selected: selected) {
+            Image(systemName: "arrow.up.circle.fill")
+                .font(.system(size: 32))
+                .foregroundStyle(CommanderStyle.green)
+        }
+        .onTapGesture(count: 2, perform: open)
+        .onTapGesture(perform: select)
+        .id(parent)
+        .help("Nadřazená složka · dvojklik nebo Enter")
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Nadřazená složka")
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : [.isButton])
+        .accessibilityAction { select() }
+        .accessibilityAction(named: "Otevřít") { open() }
+    }
+
+    private func fileTile(_ item: FileEntry) -> some View {
+        let selected = tab.selection.contains(item.url)
+        return tileLabel(item.name, selected: selected) { FileThumbnail(item: item) }
+            .onTapGesture(count: 2) { activate(); model.open(item, in: tab) }
+            .onTapGesture { activate(); filesFocused = true; selectGrid(item.url) }
+            .highPriorityGesture(TapGesture().modifiers(.command).onEnded {
+                activate(); filesFocused = true; selectGrid(item.url, modifiers: .command)
+            })
+            .highPriorityGesture(TapGesture().modifiers(.shift).onEnded {
+                activate(); filesFocused = true; selectGrid(item.url, modifiers: .shift)
+            })
+            .contextMenu { contextActions(selected ? tab.selection : [item.url]) }
+            .id(item.url)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(item.name)
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : [.isButton])
+            .accessibilityAction { activate(); filesFocused = true; selectGrid(item.url) }
+            .accessibilityAction(named: "Přidat nebo odebrat z výběru") { activate(); selectGrid(item.url, modifiers: .command) }
+            .accessibilityAction(named: "Otevřít") { activate(); model.open(item, in: tab) }
+    }
+
+    private func tileLabel<Icon: View>(_ title: String, selected: Bool, @ViewBuilder icon: () -> Icon) -> some View {
+        VStack(spacing: 6) {
+            icon().frame(width: 76, height: 56).accessibilityHidden(true)
+            Text(title).font(.system(size: 12)).lineLimit(2).multilineTextAlignment(.center).frame(height: 32)
+        }
+        .frame(maxWidth: .infinity).padding(8)
+        .background(selected ? Color.accentColor.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? Color.accentColor.opacity(0.65) : .clear))
+        .contentShape(Rectangle())
     }
 
     @ViewBuilder private func contextActions(_ urls: Set<URL>) -> some View {
@@ -266,6 +325,7 @@ struct FolderContents<TabBar: View>: View {
             Button("Kopírovat… · F5") { prepare(urls); model.transfer(.copy) }.disabled(!model.canAddTransfer)
             Button("Přesunout… · F6") { prepare(urls); model.transfer(.move) }.disabled(!model.canAddTransfer)
             Button("Přejmenovat…") { prepare(urls); model.rename() }.disabled(urls.count != 1 || model.busy)
+            Button("Hromadně přejmenovat…") { prepare(urls); model.showBatchRename() }.disabled(model.busy)
             Button("Do Koše… · F8") { prepare(urls); model.trash() }.disabled(model.busy)
             Divider()
             Button("Kopírovat cesty") { prepare(urls); model.copyPaths() }
@@ -273,13 +333,17 @@ struct FolderContents<TabBar: View>: View {
         }
         Button("Nová složka… · F7") { activate(); model.newItem(directory: true) }.disabled(model.busy)
         Button("Nový soubor…") { activate(); model.newItem(directory: false) }.disabled(model.busy)
-        Button("Vybrat vše") { activate(); tab.selection = Set(tab.visibleEntries.map(\.url)) }
-        Button("Invertovat výběr") { activate(); tab.selection = Set(tab.visibleEntries.map(\.url)).subtracting(tab.selection) }
+        Button("Vybrat vše") { activate(); model.markAll() }
+        Button("Invertovat výběr") { activate(); model.invertSelection() }
     }
 
     private func activate() { model.activeLeft = isLeft }
     private func navigate(_ url: URL) { activate(); tab.navigate(url, showHidden: model.preferences.showHidden) }
-    private func prepare(_ urls: Set<URL>) { activate(); tab.selection = urls }
+    private func prepare(_ urls: Set<URL>) {
+        activate()
+        tab.selection = urls
+        tab.parentSelected = false
+    }
 
     private func selectGrid(_ url: URL, modifiers: NSEvent.ModifierFlags = []) {
         if modifiers.contains(.command) {
@@ -288,16 +352,32 @@ struct FolderContents<TabBar: View>: View {
                   let from = tab.visibleEntries.firstIndex(where: { $0.url == anchor }), let to = tab.visibleEntries.firstIndex(where: { $0.url == url }) {
             tab.selection = Set(tab.visibleEntries[min(from, to)...max(from, to)].map(\.url))
         } else { tab.selection = [url] }
+        tab.parentSelected = false
+        tab.cursorURL = url
         if !modifiers.contains(.shift) { gridAnchor = url }
     }
 
+    private func selectGridParent() {
+        tab.selection = []
+        tab.cursorURL = nil
+        tab.parentSelected = true
+        gridAnchor = nil
+    }
+
     private func moveGrid(_ offset: Int) {
-        let files = tab.visibleEntries
-        guard !files.isEmpty else { return }
-        let index = files.firstIndex { $0.url == gridAnchor } ?? -1
-        let next = max(0, min(files.count - 1, index + offset))
-        tab.selection = [files[next].url]
-        gridAnchor = files[next].url
+        let listing = tab.listing
+        let firstFile = gridParent == nil ? 0 : 1
+        let count = firstFile + listing.entries.count
+        guard count > 0 else { return }
+        let current = tab.parentSelected && firstFile == 1
+            ? 0
+            : tab.cursorURL.flatMap { listing.indexByURL[$0] }.map { $0 + firstFile }
+        let next = current.map { max(0, min(count - 1, $0 + offset)) } ?? 0
+        if next < firstFile {
+            selectGridParent()
+        } else {
+            selectGrid(listing.entries[next - firstFile].url)
+        }
         activate()
     }
 }

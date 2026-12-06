@@ -10,6 +10,7 @@ public struct DirectoryChange: Sendable {
 private struct WatchedDirectory: Sendable {
     let url: URL
     let aliases: Set<String>
+    let recursive: Bool
 }
 
 private final class DirectoryMonitorContext: Sendable {
@@ -36,11 +37,12 @@ private final class DirectoryMonitorContext: Sendable {
                 restart = restart || flag & restartFlags != 0
                 continue
             }
-            // File-level notifications let us ignore unrelated siblings and deeply nested edits.
+            // Only a recursive view depends on changes more than one level below its root.
             var path = String(cString: strings[index])
             while path.count > 1 && path.last == "/" { path.removeLast() }
             for directory in directories where directory.aliases.contains(where: { root in
-                DirectoryMonitor.affectsListing(eventPath: path, directoryPath: root)
+                DirectoryMonitor.affectsListing(eventPath: path, directoryPath: root) ||
+                    (directory.recursive && path.hasPrefix(root == "/" ? "/" : root + "/"))
             }) {
                 changed.insert(directory.url)
                 let structural = UInt32(kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRemoved | kFSEventStreamEventFlagItemRenamed)
@@ -58,10 +60,12 @@ public final class DirectoryMonitor: @unchecked Sendable {
     private var stream: FSEventStreamRef?
     public let fallbackDirectories: Set<URL>
 
-    public init(directories: [URL], handler: @escaping @Sendable (DirectoryChange) -> Void) throws {
+    public init(directories: [URL], recursiveDirectories: Set<URL> = [],
+                handler: @escaping @Sendable (DirectoryChange) -> Void) throws {
         let fm = FileManager()
+        let recursive = Set(recursiveDirectories.map(Self.directoryURL))
         let watched = Set(directories.map(Self.directoryURL)).map { url in
-            WatchedDirectory(url: url, aliases: [url.path, Self.physicalPath(url)])
+            WatchedDirectory(url: url, aliases: [url.path, Self.physicalPath(url)], recursive: recursive.contains(url))
         }
         guard !watched.isEmpty else { throw CommanderError.message("Nejsou zadané složky ke sledování.") }
         fallbackDirectories = Set(watched.compactMap { item in

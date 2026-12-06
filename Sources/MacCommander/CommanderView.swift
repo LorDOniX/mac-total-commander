@@ -5,6 +5,7 @@ import SwiftUI
 
 struct CommanderView: View {
     @Bindable var model: CommanderModel
+    @Environment(\.openWindow) private var openWindow
     @State private var keyMonitor: Any?
 
     var body: some View {
@@ -20,7 +21,8 @@ struct CommanderView: View {
             }
             .padding(.horizontal, 4)
             if let progress = model.transferProgress { TransferView(model: model, progress: progress) }
-            if !model.transferQueue.isEmpty || !model.transferHistory.isEmpty || model.transferQueuePaused {
+            if !model.transferQueue.isEmpty || !model.transferHistory.isEmpty || model.transferQueuePaused ||
+                model.transferQueueStorageIssue != nil || model.transferRecovery != nil {
                 TransferQueueView(model: model)
             }
             if model.preferences.showStatusBar { statusBar }
@@ -44,8 +46,10 @@ struct CommanderView: View {
             keyMonitor = nil
         }
         .onChange(of: model.session) { _, _ in model.saveSession() }
+        .onChange(of: model.transferManagerRequest) { _, _ in openWindow(id: "transfer-queue") }
         .onChange(of: model.alertMessage) { _, value in if value == nil { model.runNextTransfer() } }
         .onChange(of: model.observedDirectories) { _, _ in model.observeFolders() }
+        .onChange(of: model.observedRecursiveDirectories) { _, _ in model.observeFolders() }
         .onChange(of: model.visibleFolderIDs) { _, _ in
             model.observeFolders()
             for folder in model.visibleFolders { folder.refresh(showHidden: model.preferences.showHidden) }
@@ -83,6 +87,7 @@ struct CommanderView: View {
         .sheet(item: $model.checksumRequest) { request in ChecksumView(urls: request.urls) }
         .sheet(item: $model.manifestRequest) { request in ManifestView(url: request.url) }
         .sheet(item: $model.comparisonRequest) { request in FolderComparisonView(model: model, request: request) }
+        .sheet(item: $model.batchRenameRequest) { request in BatchRenameView(model: model, request: request) }
     }
 
     private var header: some View {
@@ -120,14 +125,18 @@ struct CommanderView: View {
             CommanderToolGroup {
                 tool("binoculars.fill", "Hledat v podsložkách · ⌘⇧F", color: .gray) { model.showSearch = true }
                 tool("line.3.horizontal.decrease", "Filtrovat aktuální složku · ⌘F", color: .gray) { model.tab.filterVisible.toggle() }
+                CommanderToolButton(icon: "list.bullet.indent", help: "Soubory včetně podsložek · ⌘⌥B",
+                                    selected: model.tab.recursiveFiles) { model.toggleRecursiveFiles() }
             }
             CommanderToolGroup {
                 CommanderToolButton(icon: "eye", help: "Skryté soubory · ⌘⇧.", color: CommanderStyle.green, selected: model.preferences.showHidden) { model.preferences.showHidden.toggle() }
-                CommanderToolButton(icon: "list.bullet", help: "Seznam", selected: !model.tab.iconView) { model.tab.iconView = false }
-                CommanderToolButton(icon: "square.grid.2x2", help: "Ikony", selected: model.tab.iconView) { model.tab.iconView = true }
+                CommanderToolButton(icon: "list.bullet", help: "Seznam", selected: !model.tab.iconView && !model.tab.recursiveFiles) { model.setIconView(false) }
+                CommanderToolButton(icon: "square.grid.2x2", help: "Ikony", selected: model.tab.iconView && !model.tab.recursiveFiles) { model.setIconView(true) }
             }
             CommanderToolGroup {
                 tool("pencil", "Přejmenovat · F2", color: CommanderStyle.folder, disabled: model.busy || model.selected.count != 1) { model.rename() }
+                tool("list.number", "Hromadně přejmenovat · ⌥F6", color: CommanderStyle.folder,
+                     disabled: model.busy || model.selected.isEmpty) { model.showBatchRename() }
                 tool("doc.on.clipboard", "Kopírovat vybrané cesty · ⌘⇧C", disabled: model.selected.isEmpty) { model.copyPaths() }
             }
             CommanderToolGroup {
@@ -144,12 +153,14 @@ struct CommanderView: View {
     }
 
     private var statusBar: some View {
-        HStack(spacing: 8) {
+        let selected = model.selected
+        let selectedFiles = selected.filter { !$0.isDirectory }
+        return HStack(spacing: 8) {
             if model.busy { ProgressView().controlSize(.small) }
-            Text("\(model.selected.count) z \(model.tab.visibleEntries.count) vybráno" + (model.selected.count == 1 ? " – \(model.selected[0].name)" : ""))
+            Text("\(selected.count) z \(model.tab.visibleEntries.count) vybráno" + (selected.count == 1 ? " – \(selected[0].name)" : ""))
                 .lineLimit(1).fontWeight(.medium)
-            if model.selected.contains(where: { !$0.isDirectory }) {
-                Text("· \(DisplayFormat.size(model.selected.filter { !$0.isDirectory }.reduce(0) { $0 + $1.size }, exact: model.preferences.exactSizes))")
+            if !selectedFiles.isEmpty {
+                Text("· \(DisplayFormat.size(selectedFiles.reduce(0) { $0 + $1.size }, exact: model.preferences.exactSizes))")
                     .help("Součet velikostí vybraných souborů bez obsahu složek.")
             }
             if model.busy || model.message != "Připraveno" {
@@ -195,12 +206,29 @@ struct CommanderView: View {
 
     private func handleKey(_ event: NSEvent) -> Bool {
         if model.handleTextShortcut(event) { return true }
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if flags == .command, let conflict = model.transferConflict,
+           let window = event.window, window.sheets.isEmpty, NSApp.modalWindow == nil,
+           window === model.mainWindow || window.identifier?.rawValue == "transfer-queue" {
+            let decision: TransferConflictDecision? = switch event.keyCode {
+            case 18: .skip
+            case 19: .keepBoth
+            case 20: conflict.canReplace ? .replace : nil
+            default: nil
+            }
+            if let decision {
+                model.resolveTransferConflict(conflict, decision: decision)
+                return true
+            }
+        }
         guard model.mainWindow != nil, event.window === model.mainWindow,
               NSApp.keyWindow?.sheets.isEmpty != false, !model.showSearch, model.previewURL == nil,
               NSApp.modalWindow == nil,
               !(NSApp.keyWindow?.firstResponder is NSTextView) else { return false }
-        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         guard flags.isEmpty else { return false }
+        // Let standard focus navigation and button activation reach the transfer controls.
+        if (model.transferConflict != nil || model.transferRecovery != nil),
+           [48, 36, 76, 49].contains(event.keyCode) { return false }
         if model.busy && ![96, 97, 48, 36, 76, 51, 49].contains(event.keyCode) { return false }
         switch event.keyCode {
         case 120: model.rename()

@@ -62,6 +62,11 @@ public enum DirectoryReader {
             case .permissions: result = lhs.ownerPermissions.compare(rhs.ownerPermissions)
             }
             let stable = result == .orderedSame ? lhs.name.localizedStandardCompare(rhs.name) : result
+            if stable == .orderedSame {
+                let first = ascending ? lhs : rhs
+                let second = ascending ? rhs : lhs
+                return first.url.path.utf8.lexicographicallyPrecedes(second.url.path.utf8)
+            }
             return ascending ? stable == .orderedAscending : stable == .orderedDescending
         }
     }

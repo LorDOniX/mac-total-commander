@@ -222,3 +222,68 @@ V release sestavení režim Údaje zobrazil dvojici s různým časem změny. Re
 Prošlo všech 60 testů. Nové případy ověřují velikost a čas změny, přesné názvy, skryté soubory, kolizi druhu, rozdílné cíle odkazů, speciální položky a chybějící složku. Výběr respektuje filtr a vyžaduje původní taby.
 
 V release sestavení příkaz Mark → Compare folders ukázal změněnou velikost a dva soubory dostupné pouze na jedné straně. Přepínač doplnil pár se shodnými údaji a pár podsložek. Výběr přenesl změněný soubor do výběru obou panelů a jednostranné soubory označil v odpovídajících panelech. Původní cesty a taby byly obnoveny.
+
+## Rekurzivní porovnání složek — 4. prosince 2026
+
+Prošlo všech 64 testů. Nové případy ověřily stejné názvy souborů v různých větvích, vnořené skryté soubory, zpracování symbolického odkazu na předka, jednostrannou větev, kolizi typu, chybu čtení při nahrazení složky a výběr nadřazené složky na příslušné straně.
+
+V release sestavení přepínač Procházet podsložky zobrazil dva vnořené rozdíly s relativními cestami a jednu jednostrannou větev jako jediný řádek. V režimu Obsah souborů byl označen rozdíl v bajtech. Přenos výběru označil sdílenou složku v obou panelech a jednostrannou složku jen v pravém. Původní cesty a taby byly obnoveny.
+
+## Náhled rozdílů v textu — 4. prosince 2026
+
+Prošlo všech 67 testů. Nové případy ověřují čísla řádků, prázdné soubory a řádky, BOM, LF a CRLF, chybějící zakončení a odmítnutí binárního, příliš velkého nebo odkazovaného vstupu.
+
+V sestavené aplikaci náhled zobrazil jeden odebraný a dva přidané české řádky. Přepínač zobrazil také nezměněné řádky s odpovídajícími čísly na obou stranách. Návrat zachoval vybranou dvojici i výsledek porovnání. Původní cesty a taby byly obnoveny.
+
+## Ověřování kopií — 4. prosince 2026
+
+Prošlo všech 69 testů. Ověření pokrývá rekurzivní kopii se skrytým souborem a symbolickými odkazy, odlišné bajty dočasné kopie, zachování existujícího cíle při chybě, zastavení během ověřování s úklidem a zachování volby při zařazení dávky do fronty.
+
+V sestavené aplikaci byla volba v dialogu F5 nejprve vypnutá. Po zapnutí skončila dávka jako Kopírování s ověřením a hodnotami jedna dokončená položka, žádná chyba. Obsah skutečného cíle souhlasil se zdrojem. Původní cesty a taby byly obnoveny.
+
+## Správce fronty přenosů — 4. prosince 2026
+
+Prošlo všech 70 testů. Test fronty ověřil skutečné provedení dávek po změně pořadí při zachování původního cíle a voleb dávky. Test přenosu ověřil pauzu při čtení dočasné kopie, pokračování bez opakování dávky a zastavení s úklidem při aktivní pauze.
+
+V sestavené aplikaci F2 v dialogu F5 i F6 zařadilo dávku a otevřelo společnou frontu v samostatném okně. Po přesunutí přesunu před kopírování se obě operace provedly v novém pořadí. Podrobnosti se otevřely v okně fronty. Kontrola cíle potvrdila shodu obou souborů a očekávaný stav zdrojů. Fungovalo také otevření přes Cmd+Shift+J. Testovací soubory byly odstraněny a původní cesty a taby obnoveny.
+
+## Obnova fronty po restartu — 4. prosince 2026
+
+Prošlo všech 73 testů. Nové případy ověřily zachování pořadí, cest a voleb, odebrání spuštěné dávky z uložené fronty před změnou souborů a zachování čekajících dávek při chybě zápisu. Ověřen byl také bezpečný režim při neznámé verzi uložené fronty.
+
+Po skutečném ukončení a opětovném spuštění sestavené aplikace byly obnoveny dvě čekající dávky v upraveném pořadí včetně volby ověřit kopii. Cílová složka zůstala prázdná do ručního spuštění. Obě dávky se pak dokončily a uložená fronta byla prázdná. Testovací soubory byly odstraněny, původní cesty a taby obnoveny.
+
+## Rozšířené hledání — 4. prosince 2026
+
+Prošlo všech 75 testů. Nové případy ověřily kombinaci masek, typu, velikosti a data změny včetně krajních hodnot, skryté položky, hledání bez názvu a odmítnutí neplatných rozsahů.
+
+V sestavené aplikaci maska `*.txt;*.md`, limit 5 B a rozsah data změny od dneška do dneška vrátily dva očekávané soubory včetně výsledku v podsložce. Větší textový soubor a soubor s jinou příponou se ve výsledku neobjevily.
+
+## Hledání v obsahu — 6. prosince 2026
+
+Prošlo všech 77 testů. Nové případy ověřily první odpovídající řádek, doslovné hledání, kombinaci s maskou, rozlišování velikosti písmen a vynechání symbolických odkazů, binárních dat i souborů nad limitem.
+
+V sestavené aplikaci hledání našlo českou frázi ve druhém řádku souboru v podsložce a nahlásilo jeden vynechaný binární soubor. Po zapnutí rozlišování velikosti písmen stejný dotaz nevrátil shodu. Testovací soubory byly odstraněny a původní cesty obnoveny.
+
+## Spolehlivost přenosů, kolize a ovládání — 6. prosince 2026
+
+- Dočasný 40MB diskový obraz HFS+ ověřil přesun z jiného svazku, shodu obsahu a zachování symbolického odkazu. Při `ENOSPC` zůstal zdroj zachovaný a v cíli nezůstala neúplná kopie ani dočasná složka. Vynucené odpojení obrazu během kopírování zachovalo zdroj a aplikace nic nezapsala do podkladové složky přípojného bodu.
+- Místní WebDAV připojení ověřilo běžnou kopii o velikosti 8 MiB a poté odpojení serveru po přenosu prvních 64 KiB druhého souboru. Po doplnění kontroly typu a velikosti se zkrácená kopie nezveřejnila. Neúplná dočasná kopie se uklidila a dávka se označila k obnově.
+- Testy pokrývají také odepření zápisu, obnovu čekajících položek po přerušení a načtení formátu fronty z předchozí verze. Fronta ukáže rozpracovanou položku ke kontrole a dovolí ji zařadit s dotazem u kolize.
+- Automatické testy ověřily přeskočení, ponechání obou, výměnu existujícího běžného souboru při kopírování i přesunu, zachování změněného cíle při nové kolizi a zrušení bez zveřejnění kopie.
+- V sestavené aplikaci Tab přepnul panel, šipka vybrala složku a Enter ji otevřel s výběrem na `..`. Další šipka ihned vybrala první soubor. Strom přístupnosti poskytl popis nadřazené složky, panelů a akcí kolize. Načtení, vykreslení a klávesový výběr fungovaly v adresáři s 10 000 položkami.
+- Integrační test ověřil export výběru ze seznamu ve formátu souborových URL, vynechání řádku `..` a příjem a kopii obou položek v druhém panelu. Automatizace spustila tažení, ale nedokončila puštění souboru. Ruční gesto mezi panely a ve Finderu zůstává nepotvrzené.
+- V konečném sestavení zkratka Cmd+2 přímo z aktivního panelu vybrala Ponechat obě. Obsah nového souboru odpovídal zdroji a původní cíl byl zachovaný. Byly obnoveny původní cesty obou panelů a odstraněna testovací data.
+- Závěrečný běh ověřil všech 85 testů a místní sestavení aplikace.
+
+## Miniatury v panelu — 6. prosince 2026
+
+V ikonovém pohledu sestavené aplikace se vykreslil obsah obrázku PNG a snímek videa MP4/H.264. Textový soubor a poškozený JPEG zobrazily systémové ikony. Podporované náhledy se načítají přes Quick Look při zobrazení dlaždice.
+
+Položka `..` byla první a vybraná po otevření složky. Šipka doprava vybrala první podsložku, Enter ji otevřel a kliknutí na `..` v prázdné složce se vrátilo o úroveň výš. Návrat přes Enter také fungoval. V kořeni disku se položka nezobrazila. Testovací tab byl zavřen a původní výběr obnoven.
+
+## Hromadné přejmenování a plochý výpis — 6. prosince 2026
+
+- Ikona Soubory včetně podsložek zobrazila tři soubory ze tří úrovní v jednom panelu. Sloupec Složka ukázal relativní umístění a prázdný adresář se ve výpisu neobjevil. Cmd+Option+B obnovilo původní ikonový pohled.
+- Option+F6 otevřelo přejmenování výběru. Maska `[C]_[N]`, čítač od 7 s krokem 2 a třemi číslicemi a regulární nahrazení pomocí `$1` a `$2` zobrazily `007-photo-bird.jpg`, `009-photo-cat.jpg` a `011-photo-dog.jpg`. Po potvrzení byly všechny tři soubory přejmenovány v původních složkách. Kontrola ověřila jejich obsah.
+- Automatické testy pokrývají masky, Unicode, čítač, výměnu jmen, kolize a návrat ke starému názvu po selhání. Rekurzivní výpis byl ověřen pro skryté soubory a symbolický odkaz s cyklem. Testovací tab byl zavřen a původní cesty panelů obnoveny.

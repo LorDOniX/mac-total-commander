@@ -13,16 +13,19 @@ final class FolderObservation {
     private var retryTask: Task<Void, Never>?
     private var generation = UUID()
     private var directories: Set<URL> = []
+    private var recursiveDirectories: Set<URL> = []
     private var pending: Set<URL> = []
     private var fallback: Set<URL> = []
     private var monitorFailed = false
 
     init(model: CommanderModel) { self.model = model }
 
-    func watch(_ locations: [URL]) {
+    func watch(_ locations: [URL], recursive: [URL]) {
         let next = Set(locations.map(DirectoryMonitor.directoryURL))
-        guard next != directories || retryTask == nil else { return }
+        let nextRecursive = Set(recursive.map(DirectoryMonitor.directoryURL))
+        guard next != directories || nextRecursive != recursiveDirectories || retryTask == nil else { return }
         directories = next
+        recursiveDirectories = nextRecursive
         pending.formIntersection(next)
         configure()
         if retryTask == nil {
@@ -44,12 +47,14 @@ final class FolderObservation {
         monitor?.cancel(); monitor = nil
         pending = []
         directories = []
+        recursiveDirectories = []
     }
 
     private func configure() {
         generation = UUID()
         let token = generation
         let locations = Array(directories)
+        let recursive = recursiveDirectories
         monitor?.cancel(); monitor = nil
         setup?.cancel()
         // A slow/unavailable volume must not start another stream setup on every retry tick.
@@ -66,7 +71,7 @@ final class FolderObservation {
         }
         setup = Task { [weak self] in
             let result = await Task.detached(priority: .utility) {
-                Result { try DirectoryMonitor(directories: locations, handler: receive) }
+                Result { try DirectoryMonitor(directories: locations, recursiveDirectories: recursive, handler: receive) }
             }.value
             guard let self, self.generation == token else {
                 if case .success(let unused) = result { unused.cancel() }
@@ -122,10 +127,11 @@ extension CommanderModel {
     }
     var visibleFolderIDs: [UUID] { visibleFolders.map(\.id) }
     var observedDirectories: [URL] { visibleFolders.map(\.directory) }
+    var observedRecursiveDirectories: [URL] { visibleFolders.filter(\.recursiveFiles).map(\.directory) }
 
     func observeFolders() {
         if folderObservation == nil { folderObservation = FolderObservation(model: self) }
-        folderObservation?.watch(observedDirectories)
+        folderObservation?.watch(observedDirectories, recursive: observedRecursiveDirectories)
     }
     func stopObservingFolders() {
         folderObservation?.stop()

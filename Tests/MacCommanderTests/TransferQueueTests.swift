@@ -20,7 +20,8 @@ private final class TransferGate: @unchecked Sendable {
         }
         condition.unlock()
         if cancellation.isCancelled { var report = OperationReport(); report.cancelled = true; return report }
-        return FileOperations.transfer(job.sources, to: job.destination, kind: job.kind, collision: job.collision, cancellation: cancellation, progress: progress)
+        return FileOperations.transfer(job.sources, to: job.destination, kind: job.kind, collision: job.collision,
+                                       verifyCopy: job.verifyCopy, cancellation: cancellation, progress: progress)
     }
 }
 
@@ -51,30 +52,38 @@ struct TransferQueueTests {
         let (root, source, target, model) = try fixture()
         let gate = TransferGate()
         defer { gate.release(); try? FileManager.default.removeItem(at: root) }
-        model.transferExecutor = { gate.execute($0, $1, $2) }
+        model.transferExecutor = { gate.execute($0, $1, $3) }
         let first = source.appendingPathComponent("first.txt")
         model.startTransfer([first], to: target, kind: .copy, collision: .skip)
         let firstID = model.activeTransfer!.id
         #expect(await waitFor { gate.started.count == 1 })
-        model.startTransfer([first], to: target, kind: .copy, collision: .keepBoth)
-        let nextID = model.transferQueue[0].id
+        let third = source.appendingPathComponent("third.txt")
+        model.startTransfer([third], to: target, kind: .move, collision: .skip)
+        let moveID = try #require(model.transferQueue.first?.id)
+        model.startTransfer([first], to: target, kind: .copy, collision: .keepBoth, verifyCopy: true)
+        let nextID = try #require(model.transferQueue.last?.id)
+        model.moveQueuedTransfer(nextID, by: -1)
+        #expect(model.transferQueue.map(\.id) == [nextID, moveID])
         model.right.current.navigate(source, showHidden: false)
         #expect(model.busy)
-        #expect(model.transferQueue.count == 1)
+        #expect(model.transferQueue.count == 2)
         #expect(!FileOperations.exists(target.appendingPathComponent("first.txt")))
         gate.release()
-        #expect(await waitFor { model.transferHistory.count == 2 && !model.busy })
-        #expect(gate.started == [firstID, nextID])
+        #expect(await waitFor { model.transferHistory.count == 3 && !model.busy })
+        #expect(gate.started == [firstID, nextID, moveID])
         #expect(try Data(contentsOf: first) == Data(contentsOf: target.appendingPathComponent("first.txt")))
         #expect(try Data(contentsOf: first) == Data(contentsOf: target.appendingPathComponent("first (2).txt")))
         #expect(model.transferHistory.allSatisfy { $0.report.failures.isEmpty })
+        #expect(model.transferHistory.map(\.job.verifyCopy) == [false, true, false])
+        #expect(!FileOperations.exists(third))
+        #expect(FileOperations.exists(target.appendingPathComponent("third.txt")))
     }
 
     @Test func pausingOnlyHoldsLaterBatchesUntilResume() async throws {
         let (root, source, target, model) = try fixture()
         let gate = TransferGate()
         defer { gate.release(); try? FileManager.default.removeItem(at: root) }
-        model.transferExecutor = { gate.execute($0, $1, $2) }
+        model.transferExecutor = { gate.execute($0, $1, $3) }
         model.startTransfer([source.appendingPathComponent("first.txt")], to: target, kind: .copy, collision: .skip)
         #expect(await waitFor { gate.started.count == 1 })
         model.startTransfer([source.appendingPathComponent("second.txt")], to: target, kind: .move, collision: .skip)
@@ -111,7 +120,7 @@ struct TransferQueueTests {
         let (root, source, target, model) = try fixture()
         let gate = TransferGate()
         defer { gate.release(); try? FileManager.default.removeItem(at: root) }
-        model.transferExecutor = { gate.execute($0, $1, $2) }
+        model.transferExecutor = { gate.execute($0, $1, $3) }
         model.startTransfer([source.appendingPathComponent("first.txt")], to: target, kind: .copy, collision: .skip)
         #expect(await waitFor { gate.started.count == 1 })
         model.startTransfer([source.appendingPathComponent("second.txt")], to: target, kind: .move, collision: .skip)
@@ -132,7 +141,7 @@ struct TransferQueueTests {
         let (root, source, target, model) = try fixture()
         let gate = TransferGate()
         defer { gate.release(); try? FileManager.default.removeItem(at: root) }
-        model.transferExecutor = { gate.execute($0, $1, $2) }
+        model.transferExecutor = { gate.execute($0, $1, $3) }
         model.startTransfer([source.appendingPathComponent("first.txt")], to: target, kind: .copy, collision: .skip)
         #expect(await waitFor { gate.started.count == 1 })
         model.startTransfer([source.appendingPathComponent("second.txt")], to: target, kind: .copy, collision: .skip)

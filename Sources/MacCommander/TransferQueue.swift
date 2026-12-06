@@ -2,13 +2,17 @@ import AppKit
 import CommanderCore
 import SwiftUI
 
-struct QueuedTransfer: Identifiable, Sendable {
-    let id = UUID()
+struct QueuedTransfer: Identifiable, Codable, Sendable {
+    let id: UUID
     let sources: [URL]
     let destination: URL
     let kind: TransferKind
     let collision: TransferCollision
-    var title: String { kind == .copy ? "Kopírování" : "Přesun" }
+    let verifyCopy: Bool
+    var title: String {
+        guard kind == .copy else { return "Přesun" }
+        return verifyCopy ? "Kopírování s ověřením" : "Kopírování"
+    }
     var sourceTitle: String {
         guard let first = sources.first else { return "0 položek" }
         return first.lastPathComponent + (sources.count > 1 ? " a dalších \(sources.count - 1)" : "")
@@ -18,6 +22,7 @@ struct QueuedTransfer: Identifiable, Sendable {
         case .fail: "Při kolizi ohlásit chybu"
         case .skip: "Přeskočit existující"
         case .keepBoth: "Ponechat obě"
+        case .ask: "Zeptat se u každé kolize"
         }
     }
 }
@@ -38,48 +43,76 @@ struct FinishedTransfer: Identifiable, Sendable {
     }
 }
 
-typealias TransferExecutor = @Sendable (QueuedTransfer, TransferCancellation, @escaping @Sendable (TransferProgress) -> Void) -> OperationReport
+typealias TransferExecutor = @Sendable (
+    QueuedTransfer, TransferCancellation, @escaping @Sendable (Int, URL) throws -> Void,
+    @escaping @Sendable (TransferProgress) -> Void
+) -> OperationReport
 
 @MainActor extension CommanderModel {
     var canAddTransfer: Bool { !terminateAfterTransfer && (!busy || activeTransfer != nil) }
 
-    func startTransfer(_ sources: [URL], to destination: URL, kind: TransferKind, collision: TransferCollision) {
+    func startTransfer(_ sources: [URL], to destination: URL, kind: TransferKind, collision: TransferCollision, verifyCopy: Bool = false) {
         guard canAddTransfer, !sources.isEmpty else { return }
-        let job = QueuedTransfer(sources: sources, destination: destination, kind: kind, collision: collision)
-        transferQueue.append(job)
+        let job = QueuedTransfer(id: UUID(), sources: sources, destination: destination, kind: kind, collision: collision, verifyCopy: verifyCopy)
+        guard saveWaitingTransfers(transferQueue + [job]) else { return }
         if busy || transferQueuePaused { message = "Zařazeno do fronty: \(job.title) · \(sources.count) položek → \(destination.path)" }
         runNextTransfer()
     }
 
     func runNextTransfer() {
-        guard !busy, !transferQueuePaused, !terminateAfterTransfer, alertMessage == nil, !transferQueue.isEmpty else { return }
-        let job = transferQueue.removeFirst()
-        let cancellation = TransferCancellation()
+        guard !busy, !transferQueuePaused, !terminateAfterTransfer, alertMessage == nil,
+              transferRecovery == nil, !transferQueue.isEmpty else { return }
+        let job = transferQueue[0]
+        guard saveWaitingTransfers(Array(transferQueue.dropFirst()), beginning: job) else { return }
+        let cancellation = TransferCancellation { [weak self] conflict in
+            Task { @MainActor in
+                guard let self, self.activeTransfer?.id == job.id, !self.transferStopping else { return }
+                self.transferConflict = conflict
+            }
+        }
         activeTransfer = job
         transferCancellation = cancellation
         transferProgress = TransferProgress(totalItems: job.sources.count)
         transferStarted = Date()
+        transferPausedAt = nil
         transferStopping = false
         busy = true
         operationTitle = job.title
         message = job.title
         let updates = TransferUpdates()
         let executor = transferExecutor
+        let store = transferQueueStore
         let model = self
         Task {
             let report = await Task.detached(priority: .userInitiated) {
-                executor(job, cancellation) { value in
+                executor(job, cancellation, { index, staging in
+                    try store?.checkpoint(job, index: index, staging: staging)
+                }) { value in
                     guard updates.shouldSend() else { return }
                     Task { @MainActor in
                         guard model.transferCancellation === cancellation else { return }
-                        if model.transferProgress?.preparing == true && !value.preparing { model.transferStarted = Date() }
+                        if model.transferProgress?.preparing == true && !value.preparing {
+                            model.transferStarted = model.transferPausedAt ?? Date()
+                        }
                         model.transferProgress = value
                     }
                 }
             }.value
+            if let store {
+                do {
+                    if report.interrupted { transferRecovery = store.active }
+                    else { try store.finish() }
+                } catch {
+                    transferRecovery = store.active
+                    transferQueueStorageIssue = "Výsledek dávky se nepodařilo uložit. \(error.localizedDescription)"
+                }
+                if transferRecovery != nil { transferQueuePaused = true }
+            }
+            transferConflict = nil
             transferCancellation = nil
             transferProgress = nil
             activeTransfer = nil
+            transferPausedAt = nil
             transferStopping = false
             busy = false
             refreshAll()
@@ -95,6 +128,31 @@ typealias TransferExecutor = @Sendable (QueuedTransfer, TransferCancellation, @e
         }
     }
 
+    func resolveTransferConflict(_ conflict: TransferConflict, decision: TransferConflictDecision) {
+        guard transferConflict?.id == conflict.id, decision != .replace || conflict.canReplace else { return }
+        transferConflict = nil
+        transferCancellation?.resolve(conflict.id, with: decision)
+    }
+
+    func resolveTransferRecovery(keepRemaining: Bool, retryCurrent: Bool = false) {
+        guard let recovery = transferRecovery, activeTransfer == nil else { return }
+        let job = recovery.job
+        let sources = recovery.remainingSources
+        var waiting = transferQueue
+        if keepRemaining && !sources.isEmpty {
+            waiting.insert(QueuedTransfer(id: UUID(), sources: sources, destination: job.destination, kind: job.kind,
+                                          collision: job.collision, verifyCopy: job.verifyCopy), at: 0)
+        }
+        if retryCurrent, let source = recovery.currentSource {
+            waiting.insert(QueuedTransfer(id: UUID(), sources: [source], destination: job.destination, kind: job.kind,
+                                          collision: .ask, verifyCopy: job.verifyCopy), at: 0)
+        }
+        guard saveWaitingTransfers(waiting, resolvingRecovery: true) else { return }
+        transferRecovery = nil
+        transferQueuePaused = !waiting.isEmpty
+        message = keepRemaining ? "Zbývající položky jsou připravené ve frontě." : "Obnova přerušené dávky byla uzavřena."
+    }
+
     func rememberTransfer(_ result: FinishedTransfer) {
         transferHistory.insert(result, at: 0)
         if transferHistory.count > 20 { transferHistory.removeLast(transferHistory.count - 20) }
@@ -102,25 +160,49 @@ typealias TransferExecutor = @Sendable (QueuedTransfer, TransferCancellation, @e
     func cancelTransfer() {
         guard let transferCancellation else { return }
         transferStopping = true
+        transferConflict = nil
         transferCancellation.cancel()
         message = "Zastavuji a uklízím nedokončenou kopii…"
     }
+    func toggleActiveTransferPause() {
+        guard let transferCancellation, !transferStopping else { return }
+        if let pause = transferPausedAt {
+            transferStarted += max(0, Date().timeIntervalSince(pause))
+            transferPausedAt = nil
+            transferCancellation.setPaused(false)
+        } else {
+            transferPausedAt = Date()
+            transferCancellation.setPaused(true)
+        }
+    }
     func removeQueuedTransfer(_ id: UUID) {
         guard let index = transferQueue.firstIndex(where: { $0.id == id }) else { return }
-        let job = transferQueue.remove(at: index)
+        var waiting = transferQueue
+        let job = waiting.remove(at: index)
+        guard saveWaitingTransfers(waiting) else { return }
         var report = OperationReport(); report.cancelled = true
         rememberTransfer(FinishedTransfer(job: job, report: report))
         if activeTransfer == nil { message = "Odebráno z fronty: \(job.sourceTitle)" }
     }
+    func moveQueuedTransfer(_ id: UUID, by offset: Int) {
+        guard offset == -1 || offset == 1,
+              let index = transferQueue.firstIndex(where: { $0.id == id }),
+              transferQueue.indices.contains(index + offset) else { return }
+        var waiting = transferQueue
+        waiting.swapAt(index, index + offset)
+        _ = saveWaitingTransfers(waiting)
+    }
     func stopAllTransfers() {
-        for job in transferQueue { var report = OperationReport(); report.cancelled = true; rememberTransfer(FinishedTransfer(job: job, report: report)) }
-        transferQueue = []
-        transferQueuePaused = false
+        let waiting = transferQueue
+        if waiting.isEmpty || saveWaitingTransfers([]) {
+            for job in waiting { var report = OperationReport(); report.cancelled = true; rememberTransfer(FinishedTransfer(job: job, report: report)) }
+            transferQueuePaused = false
+            if transferCancellation == nil { message = "Čekající přenosy zrušeny" }
+        }
         if transferCancellation != nil { cancelTransfer() }
-        else { message = "Čekající přenosy zrušeny" }
     }
     func resumeTransfers() {
-        guard alertMessage == nil else { return }
+        guard alertMessage == nil, transferRecovery == nil else { return }
         transferQueuePaused = false
         runNextTransfer()
     }
@@ -128,13 +210,19 @@ typealias TransferExecutor = @Sendable (QueuedTransfer, TransferCancellation, @e
 
 struct TransferQueueView: View {
     @Bindable var model: CommanderModel
+    var expanded = false
+    @Environment(\.openWindow) private var openWindow
     @State private var showResults = false
+    @State private var details: FinishedTransfer?
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Text("Fronta: \(model.transferQueue.count) čeká\(model.transferQueuePaused ? " · další dávky pozastavené" : "")").fontWeight(.medium)
+                Text("\(model.transferQueue.count) čeká\(model.transferQueuePaused ? " · další dávky pozastavené" : "")").fontWeight(.medium)
                 Spacer()
-                if model.transferQueuePaused {
+                if !expanded {
+                    Button("Otevřít frontu") { openWindow(id: "transfer-queue") }
+                }
+                if model.transferQueuePaused && model.transferRecovery == nil {
                     Button("Spustit frontu", action: model.resumeTransfers)
                 } else if model.activeTransfer != nil || !model.transferQueue.isEmpty {
                     Button("Pozastavit další dávky") { model.transferQueuePaused = true }
@@ -143,8 +231,38 @@ struct TransferQueueView: View {
                 if model.activeTransfer != nil || !model.transferQueue.isEmpty {
                     Button("Zastavit vše", action: model.stopAllTransfers)
                 }
-                if model.activeTransfer == nil && model.transferQueue.isEmpty {
+                if model.activeTransfer == nil && model.transferQueue.isEmpty && model.transferRecovery == nil {
                     Button(model.transferHistory.isEmpty ? "Zavřít frontu" : "Skrýt výsledky") { model.transferHistory = []; model.transferQueuePaused = false }
+                }
+            }
+            if let issue = model.transferQueueStorageIssue {
+                Label(issue, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange).textSelection(.enabled)
+            }
+            if let recovery = model.transferRecovery {
+                VStack(alignment: .leading, spacing: 5) {
+                    Label("Přerušená dávka · \(recovery.job.title)", systemImage: "arrow.clockwise").fontWeight(.semibold)
+                    Text("Cíl: \(recovery.job.destination.path)").textSelection(.enabled)
+                    if let source = recovery.currentSource {
+                        Text("Zkontrolujte výsledek u rozpracované položky: \(source.path)").textSelection(.enabled)
+                    }
+                    if let staging = recovery.staging {
+                        Text("Umístění případné dočasné kopie: \(staging.path)").textSelection(.enabled)
+                    }
+                    HStack {
+                        if !recovery.remainingSources.isEmpty {
+                            Button("Obnovit zbývající (\(recovery.remainingSources.count))") {
+                                model.resolveTransferRecovery(keepRemaining: true)
+                            }
+                        }
+                        if recovery.currentSource != nil {
+                            Button("Zařadit i rozpracovanou") {
+                                model.resolveTransferRecovery(keepRemaining: true, retryCurrent: true)
+                            }
+                            .help("Přidá rozpracovanou položku jako samostatnou dávku s dotazem u kolize.")
+                        }
+                        Button("Uzavřít obnovu") { model.resolveTransferRecovery(keepRemaining: false) }
+                    }
                 }
             }
             if !model.transferQueue.isEmpty {
@@ -155,11 +273,23 @@ struct TransferQueueView: View {
                                 Text("\(index + 1). \(job.title) · \(job.sourceTitle) → \(job.destination.path)")
                                     .lineLimit(1).truncationMode(.middle).help(job.sources.prefix(10).map(\.path).joined(separator: "\n") + "\n" + job.collisionTitle)
                                 Spacer()
+                                Button {
+                                    model.moveQueuedTransfer(job.id, by: -1)
+                                } label: { Image(systemName: "arrow.up") }
+                                    .disabled(index == 0)
+                                    .help("Posunout dříve")
+                                    .accessibilityLabel("Posunout dříve: \(job.sourceTitle)")
+                                Button {
+                                    model.moveQueuedTransfer(job.id, by: 1)
+                                } label: { Image(systemName: "arrow.down") }
+                                    .disabled(index == model.transferQueue.count - 1)
+                                    .help("Posunout později")
+                                    .accessibilityLabel("Posunout později: \(job.sourceTitle)")
                                 Button("Odebrat") { model.removeQueuedTransfer(job.id) }
                             }
                         }
                     }
-                }.frame(height: CGFloat(min(model.transferQueue.count, 3)) * 25)
+                }.frame(height: CGFloat(min(model.transferQueue.count, expanded ? 9 : 3)) * 25)
             }
             if let latest = model.transferHistory.first {
                 Text(latest.summary).foregroundStyle(latest.report.failures.isEmpty ? Color.secondary : .red).lineLimit(1)
@@ -170,15 +300,62 @@ struct TransferQueueView: View {
                                 HStack {
                                     Text(result.summary + " → " + result.job.destination.path).lineLimit(1).truncationMode(.middle)
                                     Spacer()
-                                    Button("Podrobnosti") { model.alertMessage = result.detail }
+                                    Button("Podrobnosti") { details = result }
                                 }
                             }
                         }
-                    }.frame(height: CGFloat(min(model.transferHistory.count, 4)) * 26)
+                    }.frame(height: CGFloat(min(model.transferHistory.count, expanded ? 8 : 4)) * 26)
                 }
             }
         }
         .font(.system(size: 12)).padding(.horizontal, 12).padding(.vertical, 7)
         .background(Color.white.opacity(0.45)).overlay(alignment: .top) { Divider() }
+        .sheet(item: $details) { TransferDetailsView(result: $0) }
+    }
+}
+
+private struct TransferDetailsView: View {
+    let result: FinishedTransfer
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Podrobnosti přenosu").font(.headline)
+            ScrollView {
+                Text(result.detail).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Button("Zavřít") { dismiss() }.keyboardShortcut(.cancelAction)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }.padding(18).frame(width: 560, height: 330)
+    }
+}
+
+struct TransferManagerView: View {
+    @Bindable var model: CommanderModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Fronta přenosů", systemImage: "list.bullet.rectangle").font(.title2.bold())
+                Spacer()
+                Button("Souborové panely") { openWindow(id: "commander") }
+            }.padding(.horizontal, 12)
+            if let job = model.activeTransfer, let progress = model.transferProgress {
+                Text("\(job.sourceTitle) → \(job.destination.path)")
+                    .lineLimit(1).truncationMode(.middle).padding(.horizontal, 12)
+                TransferView(model: model, progress: progress)
+            }
+            ScrollView {
+                TransferQueueView(model: model, expanded: true)
+                if model.activeTransfer == nil && model.transferQueue.isEmpty && model.transferHistory.isEmpty && model.transferRecovery == nil {
+                    Text("Přidejte kopírování nebo přesun přes F5 nebo F6. F2 v dialogu otevře tento přehled.")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                }
+            }
+        }
+        .padding(.vertical, 14)
+        .frame(minWidth: 680, minHeight: 360)
     }
 }
