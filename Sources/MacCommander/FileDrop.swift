@@ -11,6 +11,10 @@ extension CommanderModel {
 
     func receiveFileDrop(_ sources: [URL], to destination: URL) {
         guard canReceiveFileDrop else { message = "Přetažení teď není dostupné. Počkejte na dokončení operace nebo zavřete dialog."; return }
+        if !destination.isFileURL {
+            copyFiles(sources, to: destination)
+            return
+        }
         do {
             let plan = try FileDropPlan(sources: sources, destination: destination)
             let folder = try DirectoryReader.directory(at: plan.destination.path, relativeTo: plan.destination)
@@ -21,6 +25,16 @@ extension CommanderModel {
     /// Shared by paste and drop, so collision handling and cancellation stay identical.
     func copyFiles(_ sources: [URL], to destination: URL) {
         guard canAddTransfer, !sources.isEmpty else { return }
+        if !destination.isFileURL {
+            guard !busy, destination.scheme == "commander-remote", sources.allSatisfy({
+                $0.isFileURL && ($0.host == nil || $0.host == "" || $0.host == "localhost") && !$0.path.utf8.contains(0)
+            }), let session = connectedTabs.compactMap(\.remote).first(where: { $0.url("/").host == destination.host }) else { return }
+            run("Kopírování na server") {
+                try RemoteFiles.transfer(sources.map(FileLocation.local), to: .remote(session, destination.path),
+                                         kind: .copy, collision: .skip)
+            }
+            return
+        }
         startTransfer(sources, to: destination, kind: .copy, collision: .ask)
     }
 }

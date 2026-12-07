@@ -8,7 +8,7 @@ struct BatchRenameRequest: Identifiable {
 
 extension CommanderModel {
     func showBatchRename() {
-        guard !busy, batchRenameRequest == nil, !selected.isEmpty else { return }
+        guard !busy, tab.remote == nil, batchRenameRequest == nil, !selected.isEmpty else { return }
         batchRenameRequest = BatchRenameRequest(items: selected)
     }
 

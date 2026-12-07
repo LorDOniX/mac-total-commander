@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 public enum TransferKind: String, Codable, Sendable { case copy, move }
@@ -67,7 +68,13 @@ public enum FileOperations {
     }
 
     public static func zip(_ sources: [URL], to target: URL) throws {
-        guard let parent = sources.first?.deletingLastPathComponent(), !sources.isEmpty else {
+        try pack(sources, to: target, format: .zip)
+    }
+
+    public static func pack(_ sources: [URL], to target: URL, format: ArchiveFormat) throws {
+        guard ArchiveFormat.writable.contains(format), target.isFileURL,
+              sources.allSatisfy(\.isFileURL) else { throw CommanderError.message("Tento formát nebo umístění nelze použít k balení.") }
+        guard let parent = sources.first?.deletingLastPathComponent() else {
             throw CommanderError.message("Nejprve vyberte položky k zabalení.")
         }
         guard sources.allSatisfy({ $0.deletingLastPathComponent() == parent }) else {
@@ -81,11 +88,16 @@ public enum FileOperations {
                 throw CommanderError.message("Archiv nemůže být uvnitř balené složky.")
             }
         }
-        // Build beside the final path, then publish with moveItem (which refuses collisions).
-        let staging = target.deletingLastPathComponent().appendingPathComponent(".commander-\(UUID().uuidString).zip")
+        let staging = try createArchiveStaging(beside: target)
         defer { try? fm.removeItem(at: staging) }
-        _ = try run("/usr/bin/zip", arguments: ["-q", "-r", "-y", staging.path] + sources.map { "./" + $0.lastPathComponent }, in: parent)
-        try fm.moveItem(at: staging, to: target)
+        let output = staging.appendingPathComponent("content." + format.fileExtension)
+        let names = sources.map { "./" + $0.lastPathComponent }
+        if format == .zip {
+            _ = try run("/usr/bin/zip", arguments: ["-q", "-r", "-y", output.path] + names, in: parent)
+        } else {
+            _ = try run("/usr/bin/tar", arguments: ["-c", "--no-mac-metadata"] + format.tarOptions + ["-f", output.path] + names, in: parent)
+        }
+        try publishArchive(output, to: target)
     }
 
     public static func validateArchivePaths(_ listing: String) throws {
@@ -99,23 +111,30 @@ public enum FileOperations {
     }
 
     public static func unzip(_ archive: URL, to target: URL) throws {
+        try unpack(archive, to: target)
+    }
+
+    public static func unpack(_ archive: URL, to target: URL) throws {
+        guard archive.isFileURL, target.isFileURL else { throw CommanderError.message("Archiv i cíl musí být místní.") }
         try requireAvailable(target)
-        // Work from an immutable private copy so validation and extraction use the same bytes.
-        let staging = target.deletingLastPathComponent().appendingPathComponent(".commander-\(UUID().uuidString)")
-        try fm.createDirectory(at: staging, withIntermediateDirectories: false)
+        let staging = try createArchiveStaging(beside: target)
         defer { try? fm.removeItem(at: staging) }
-        let snapshot = staging.appendingPathComponent("source.zip")
-        try fm.copyItem(at: archive, to: snapshot)
-        let listing = try run("/usr/bin/zipinfo", arguments: ["-1", snapshot.path])
-        try validateArchivePaths(listing)
-        let details = try run("/usr/bin/zipinfo", arguments: ["-l", snapshot.path])
-        guard !details.split(separator: "\n").contains(where: { $0.hasPrefix("l") }) else {
-            throw CommanderError.message("Rozbalování archivů se symbolickými odkazy zatím není podporováno.")
-        }
         let output = staging.appendingPathComponent("content")
         try fm.createDirectory(at: output, withIntermediateDirectories: false)
-        _ = try run("/usr/bin/ditto", arguments: ["-x", "-k", snapshot.path, output.path])
-        try fm.moveItem(at: output, to: target)
+        try ArchiveExtractor.extract(archive, to: output)
+        try publishArchive(output, to: target)
+    }
+
+    private static func createArchiveStaging(beside target: URL) throws -> URL {
+        let staging = target.deletingLastPathComponent().appendingPathComponent(".commander-archive-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        return staging
+    }
+
+    private static func publishArchive(_ source: URL, to target: URL) throws {
+        guard renamex_np(source.path, target.path, UInt32(RENAME_EXCL)) == 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
     }
 
     private static func run(_ executable: String, arguments: [String], in directory: URL? = nil) throws -> String {
@@ -126,7 +145,7 @@ public enum FileOperations {
         // Drain output before waitUntilExit so a large archive listing cannot fill the pipe.
         let output = Pipe()
         process.standardOutput = output
-        // Keep stderr separate: valid filenames must not be mixed with diagnostics.
+        // Keep stderr separate from command output.
         let errorURL = fm.temporaryDirectory.appendingPathComponent("commander-\(UUID().uuidString).log")
         guard fm.createFile(atPath: errorURL.path, contents: nil) else { throw CommanderError.message("Nelze vytvořit dočasný log.") }
         defer { try? fm.removeItem(at: errorURL) }
@@ -140,9 +159,6 @@ public enum FileOperations {
             let details = (try? String(contentsOf: errorURL, encoding: .utf8)) ?? ""
             throw CommanderError.message("Operace archivu selhala (\(process.terminationStatus)). \(details)")
         }
-        // macOS zipinfo can sanitize individual UTF-8 bytes as control characters.
-        // Only ASCII separators, traversal components and entry types are inspected;
-        // ditto reads the actual names directly from the archive, never from this text.
         return String(decoding: data, as: UTF8.self)
     }
 }

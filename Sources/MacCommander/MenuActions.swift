@@ -84,7 +84,7 @@ enum ParentTarget { case current, other, both }
 
     func copyFiles() {
         if let editor = focusedTextEditor { editor.copy(nil); return }
-        guard !selected.isEmpty else { return }
+        guard tab.remote == nil, !selected.isEmpty else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects(selected.map { $0.url as NSURL })
         message = "Soubory zkopírovány do schránky"
@@ -114,13 +114,14 @@ enum ParentTarget { case current, other, both }
     }
 
     func openNatively() {
+        if tab.remote != nil { openSelected(); return }
         let failed = selected.filter { !NSWorkspace.shared.open($0.url) }.map(\.name)
         if !failed.isEmpty { alertMessage = "Nelze otevřít: " + failed.joined(separator: ", ") }
     }
 
     func openWithChosenApplication() {
         let urls = selected.map(\.url)
-        guard !urls.isEmpty else { return }
+        guard tab.remote == nil, !urls.isEmpty else { return }
         let panel = NSOpenPanel()
         panel.title = "Otevřít pomocí aplikace"
         panel.allowedContentTypes = [.application]
@@ -133,11 +134,13 @@ enum ParentTarget { case current, other, both }
 
     func openSelectedInBothPanels() {
         guard hasSelectedFolder, let url = selected.first?.url else { return }
-        left.current.navigate(url, showHidden: preferences.showHidden)
-        right.current.navigate(url, showHidden: preferences.showHidden)
+        let source = tab
+        openLocation(url, from: source, in: other.current)
+        source.navigate(url, showHidden: preferences.showHidden)
     }
 
     func revealInFinder() {
+        guard tab.remote == nil else { return }
         NSWorkspace.shared.activateFileViewerSelecting(selected.isEmpty ? [tab.directory] : selected.map(\.url))
     }
 
@@ -148,13 +151,17 @@ enum ParentTarget { case current, other, both }
         case .other: folders = [other.current]
         case .both: folders = [left.current, right.current]
         }
-        for folder in folders { folder.navigate(folder.directory.deletingLastPathComponent(), showHidden: preferences.showHidden) }
+        for folder in folders { folder.navigate(folder.parentDirectory, showHidden: preferences.showHidden) }
     }
 
     func selectSort(_ field: SortField) { tab.sort = field }
 
     func showProperties() {
         guard selected.count == 1, let item = selected.first else { return }
+        if let remote = tab.remote {
+            alertMessage = [item.name, remote.profile.host + item.url.path, DisplayFormat.size(item.size, exact: true)].joined(separator: "\n")
+            return
+        }
         do {
             let attributes = try FileManager.default.attributesOfItem(atPath: item.url.path)
             let owner = attributes[.ownerAccountName] as? String ?? "—"
@@ -165,7 +172,7 @@ enum ParentTarget { case current, other, both }
     }
 
     func addBookmark() {
-        guard let path = prompt("Přidat záložku", detail: "Cesta ke složce:", initial: tab.directory.path, action: "Přidat") else { return }
+        guard tab.remote == nil, let path = prompt("Přidat záložku", detail: "Cesta ke složce:", initial: tab.directory.path, action: "Přidat") else { return }
         do {
             let directory = try DirectoryReader.directory(at: path, relativeTo: tab.directory)
             if !preferences.favoritePaths.contains(directory.path) { preferences.favoritePaths.append(directory.path) }

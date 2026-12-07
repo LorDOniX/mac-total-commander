@@ -1,6 +1,7 @@
 import AppKit
 import CommanderCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// A plain AppKit table keeps the dense rows and edge-to-edge selection of a commander.
 struct CommanderFileTable: NSViewRepresentable {
@@ -93,6 +94,9 @@ struct CommanderFileTable: NSViewRepresentable {
         scroll.registerForDraggedTypes([.fileURL])
         scroll.validateFiles = { urls in
             let owner = context.coordinator.owner
+            if owner.tab.remote != nil {
+                return !owner.model.busy && owner.model.canReceiveFileDrop && !urls.isEmpty && urls.allSatisfy(\.isFileURL)
+            }
             return owner.model.canReceiveFileDrop && (try? FileDropPlan(sources: urls, destination: owner.tab.directory)) != nil
         }
         scroll.receiveFiles = { urls in
@@ -194,7 +198,7 @@ struct CommanderFileTable: NSViewRepresentable {
                 let view = NSImageView()
                 view.imageScaling = .scaleProportionallyDown
                 if let item {
-                    view.image = item.isDirectory ? NSImage(systemSymbolName: "folder.fill", accessibilityDescription: "Složka") : NSWorkspace.shared.icon(forFile: item.url.path)
+                    view.image = item.isDirectory ? NSImage(systemSymbolName: "folder.fill", accessibilityDescription: "Složka") : (item.url.isFileURL ? NSWorkspace.shared.icon(forFile: item.url.path) : NSWorkspace.shared.icon(for: UTType(filenameExtension: item.fileExtension) ?? .data))
                     view.contentTintColor = item.isDirectory ? NSColor(red: 0.83, green: 0.58, blue: 0.13, alpha: 1) : nil
                 } else {
                     view.image = NSImage(systemSymbolName: "arrow.up.circle.fill", accessibilityDescription: "Nadřazená složka")
@@ -265,11 +269,11 @@ struct CommanderFileTable: NSViewRepresentable {
             guard let table, table.clickedRow >= 0 else { return }
             activate()
             if let item = entry(at: table.clickedRow) { owner.model.open(item, in: owner.tab) }
-            else { owner.tab.navigate(owner.tab.directory.deletingLastPathComponent(), showHidden: owner.model.preferences.showHidden) }
+            else { owner.tab.navigate(owner.tab.parentDirectory, showHidden: owner.model.preferences.showHidden) }
         }
 
         func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
-            guard owner.model.canAddTransfer, let item = entry(at: row) else { return nil }
+            guard owner.model.canAddTransfer, let item = entry(at: row), item.url.isFileURL else { return nil }
             owner.model.message = "Přetahuji: \(item.name)"
             return item.url as NSURL
         }
@@ -301,19 +305,19 @@ struct CommanderFileTable: NSViewRepresentable {
                     add("Otevřít v novém tabu", "newTab")
                     add("Otevřít ve druhém panelu", "otherPanel")
                 }
-                add("Spočítat velikost…", "size", enabled: !model.busy)
+                add("Spočítat velikost…", "size", enabled: !model.busy && owner.tab.remote == nil)
                 add("Kontrolní součty…", "checksum", enabled: model.canCalculateChecksum)
                 add("Náhled · F3", "preview")
                 add("Upravit · F4", "edit")
                 menu.addItem(.separator())
-                add("Kopírovat… · F5", "copy", enabled: model.canAddTransfer)
-                add("Přesunout… · F6", "move", enabled: model.canAddTransfer)
+                add("Kopírovat… · F5", "copy", enabled: model.canTransferSelection)
+                add("Přesunout… · F6", "move", enabled: model.canTransferSelection)
                 add("Přejmenovat… · F2", "rename", enabled: !model.busy && model.selected.count == 1)
-                add("Hromadně přejmenovat…", "batchRename", enabled: !model.busy)
-                add("Do Koše… · F8", "trash", enabled: !model.busy)
+                add("Hromadně přejmenovat…", "batchRename", enabled: !model.busy && owner.tab.remote == nil)
+                add(owner.tab.remote == nil ? "Do Koše… · F8" : "Smazat ze serveru… · F8", "trash", enabled: !model.busy)
                 menu.addItem(.separator())
                 add("Kopírovat cesty", "paths")
-                add("Ukázat ve Finderu", "finder")
+                add("Ukázat ve Finderu", "finder", enabled: owner.tab.remote == nil)
                 menu.addItem(.separator())
             }
             add("Nová složka… · F7", "folder", enabled: !model.busy)

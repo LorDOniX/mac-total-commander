@@ -14,6 +14,12 @@ struct CommanderCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
+        CommandGroup(replacing: .appInfo) {
+            Button("About Mac Commander") {
+                let app = NSApplication.shared
+                app.orderFrontStandardAboutPanel(options: [.applicationIcon: app.applicationIconImage as Any])
+            }
+        }
         CommandGroup(replacing: .newItem) { fileItems }
         CommandGroup(replacing: .saveItem) {}
         CommandGroup(replacing: .printItem) {}
@@ -55,11 +61,11 @@ struct CommanderCommands: Commands {
         Button("Open in both panels") { model.openSelectedInBothPanels() }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(!model.hasSelectedFolder)
         Button("Reveal in Finder") { model.revealInFinder() }.keyboardShortcut("l", modifiers: [.command, .shift])
         Divider()
-        Button("Find…") { model.showSearch = true }.keyboardShortcut("f", modifiers: [.command, .shift])
-        PlannedMenuItem("Toggle Terminal")
-        Button("Pack files…") { model.zip() }.keyboardShortcut("i").disabled(model.busy || model.selected.isEmpty)
-        Button("Unpack files…") { model.unzip() }.keyboardShortcut("p")
-            .disabled(model.busy || model.selected.count != 1 || model.selected.first?.fileExtension != "zip")
+        Button("Find…") { model.showSearch = true }.keyboardShortcut("f", modifiers: [.command, .shift]).disabled(model.tab.remote != nil)
+        Button(model.terminalVisible ? "Hide Terminal" : "Show Terminal") { model.toggleTerminal() }
+            .keyboardShortcut("t", modifiers: [.command, .option]).disabled(!model.canToggleTerminal)
+        Button("Pack files…") { model.packArchive() }.keyboardShortcut("i").disabled(!model.canPackArchives)
+        Button("Unpack files…") { model.unpackArchive() }.keyboardShortcut("p").disabled(!model.canUnpackArchive)
         PlannedMenuItem("Send by email…")
         Button("Batch rename…") { model.showBatchRename() }
             .keyboardShortcut(KeyEquivalent("\u{F709}"), modifiers: [.option])
@@ -77,8 +83,8 @@ struct CommanderCommands: Commands {
             Button("Preview · F3") { model.preview() }.disabled(model.selected.isEmpty)
             Button("Edit · F4") { model.edit() }.disabled(!model.selected.contains { !$0.isDirectory })
             Button("Rename… · F2") { model.rename() }.keyboardShortcut("r").disabled(model.busy || model.selected.count != 1)
-            Button("Copy… · F5") { model.transfer(.copy) }.disabled(!model.canAddTransfer || model.selected.isEmpty)
-            Button("Move… · F6") { model.transfer(.move) }.disabled(!model.canAddTransfer || model.selected.isEmpty)
+            Button("Copy… · F5") { model.transfer(.copy) }.disabled(!model.canTransferSelection || model.selected.isEmpty)
+            Button("Move… · F6") { model.transfer(.move) }.disabled(!model.canTransferSelection || model.selected.isEmpty)
             Button("Move to Trash… · F8") { model.trash() }.keyboardShortcut(.delete).disabled(model.busy || model.selected.isEmpty)
             Button("Refresh · F9") { model.refreshAll() }.keyboardShortcut("r", modifiers: [.command, .shift])
         }
@@ -125,7 +131,8 @@ struct CommanderCommands: Commands {
         Toggle("Show folders first", isOn: $model.preferences.foldersFirst)
         Toggle("Show hidden files", isOn: $model.preferences.showHidden).keyboardShortcut(".", modifiers: [.command, .shift])
         Toggle("Show parent folder", isOn: $model.preferences.showParent)
-        PlannedMenuItem("Show tree view")
+        Toggle("Show tree view", isOn: Binding(get: { model.tab.folderTreeVisible }, set: { model.tab.folderTreeVisible = $0 }))
+            .keyboardShortcut("j")
         Toggle("Files in subfolders", isOn: Binding(get: { model.tab.recursiveFiles }, set: { enabled in
             if enabled != model.tab.recursiveFiles { model.toggleRecursiveFiles() }
         })).keyboardShortcut("b", modifiers: [.command, .option])
@@ -178,18 +185,20 @@ struct CommanderCommands: Commands {
         Button("Go to parent") { model.goParent(.current) }.keyboardShortcut(.delete, modifiers: []).disabled(model.tab.directory.path == "/")
         Button("Go to parent in other panel") { model.goParent(.other) }.keyboardShortcut(.delete, modifiers: [.command, .option])
         Button("Go to parent in both panels") { model.goParent(.both) }.keyboardShortcut(.delete, modifiers: [.command, .option, .shift])
-        Button("Go to root") { model.tab.navigate(URL(fileURLWithPath: "/"), showHidden: model.preferences.showHidden) }.keyboardShortcut(.delete, modifiers: [.shift])
+        Button("Go to root") { model.tab.navigate(model.tab.remote?.url("/") ?? URL(fileURLWithPath: "/"), showHidden: model.preferences.showHidden) }.keyboardShortcut(.delete, modifiers: [.shift])
         Button("Go home") { model.tab.navigate(FileManager.default.homeDirectoryForCurrentUser, showHidden: model.preferences.showHidden) }
         Divider()
         Button("Change current location") { model.pathFocusRequest += 1 }.keyboardShortcut("g")
         Button("Edit path") { model.pathFocusRequest += 1 }.keyboardShortcut("l")
-        PlannedMenuItem("Connect to server…")
-        PlannedMenuItem("Show open connections…")
+        Button("Connect to server…") { model.showServers = true }.keyboardShortcut("k").disabled(model.busy)
+        Button("Show open connections…") { model.showServers = true }.keyboardShortcut("k", modifiers: [.command, .shift])
+        Button("Disconnect") { model.disconnect(model.tab) }.disabled(model.busy || model.tab.remote == nil)
+        Button("Remote file edits…") { model.showRemoteEdits = true }.disabled(model.remoteEdits.isEmpty)
         Divider()
         Menu("Quick lists") {
             Menu("Recent folders") {
                 ForEach(Array(Set(model.tab.back + model.tab.forward)).sorted(by: { $0.path < $1.path }), id: \.self) { url in
-                    Button(url.path) { model.openFavorite(url.path) }
+                    Button(url.path) { model.tab.navigate(url, showHidden: model.preferences.showHidden) }
                 }
             }.disabled(model.tab.back.isEmpty && model.tab.forward.isEmpty)
             Menu("Open tabs") {
@@ -214,7 +223,7 @@ struct CommanderCommands: Commands {
         Button("Explore bookmarks") { model.showBookmarks = true }.keyboardShortcut("b", modifiers: [.command, .shift])
         Button(model.isCurrentFavorite ? "Remove current bookmark" : "Bookmark current folder") { model.toggleFavorite() }.keyboardShortcut("d")
         Divider()
-        PlannedMenuItem("Edit credentials…")
+        Button("Edit credentials…") { model.showServers = true }.keyboardShortcut("k", modifiers: [.command, .option])
         Divider()
         FavoriteLocationsList(model: model)
     }

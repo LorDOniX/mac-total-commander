@@ -1,6 +1,6 @@
 # Mac Commander
 
-První funkční verze dvoupanelového správce souborů pro macOS, vycházející ze zadání v `prace.md`. Nativní SwiftUI a AppKit, bez externích balíčků. Vyžaduje macOS 14 nebo novější. Výchozí jazyk je čeština.
+První funkční verze dvoupanelového správce souborů pro macOS, vycházející ze zadání v `prace.md`. Nativní SwiftUI a AppKit s terminálovým emulátorem SwiftTerm. Vyžaduje macOS 14 nebo novější. Výchozí jazyk je čeština.
 
 ## Sestavení a spuštění
 
@@ -19,7 +19,7 @@ Testy:
 ./scripts/test.sh
 ```
 
-Skripty ukládají build a cache do `.build`. Pokud prostředí Codexu blokuje vnořený sandbox SwiftPM, lze testy spustit jako `./scripts/test.sh --disable-sandbox`. Pokud omezené prostředí blokuje také `dsymutil` výchozího Xcode buildu, lokální balíček lze sestavit přes `./scripts/build-app.sh --build-system native --disable-sandbox`. Tento záložní backend je v nových Swift toolchainech označený jako zastaralý; běžné sestavení používá výchozí backend.
+Skripty ukládají build a cache do `.build`. Pokud Xcode nemá volitelný kompilátor Metal pro SwiftTerm, skripty automaticky použijí nativní backend SwiftPM. Při omezení vnořeného sandboxu lze přidat `--disable-sandbox`. Pokud prostředí blokuje `dsymutil` výchozího Xcode buildu, použijte `./scripts/build-app.sh --build-system native --disable-sandbox`.
 
 ## Co funguje
 
@@ -36,7 +36,9 @@ Skripty ukládají build a cache do `.build`. Pokud prostředí Codexu blokuje v
 - Kopírování a přesun s předvyplněným cílem z druhého panelu, průběhem po bajtech, průměrnou rychlostí, odhadem času a tlačítkem Zastavit. U každé kolize lze přeskočit položku, ponechat obě s číslovaným názvem nebo potvrdit nahrazení běžného souboru. V dialogu F5/F6 lze také zvolit přeskočení nebo ponechání obou pro celou dávku. Stejný přenos používá vložení souborů ze schránky. Nová složka, nový prázdný soubor, přejmenování a přesun do Koše s potvrzením.
 - **Hromadné přejmenování** vybraných položek přes File → Batch rename… nebo přes horní lištu. Masky `[N]` (název), `[E]` (přípona), `[P]` (nadřazená složka), `[C]` (čítač) a `[N1-3]` (výřez názvu) se kombinují s doslovným nebo regulárním nahrazováním včetně skupin `$1`. Čítač používá pořadí položek v panelu. Náhled ukáže kolize před potvrzením a při chybě během dávky se aplikace pokusí vrátit původní názvy.
 - V dialogu F5 lze zapnout ověření obsahu kopie před dokončením. Kontrola čte zdroj i dočasnou kopii, u složek ověří také strukturu a cíle symbolických odkazů. Při chybě nebo zastavení se nedokončená položka uklidí.
-- ZIP vybraných položek do druhého panelu, rozbalení ZIPu do nové složky v druhém panelu. Před rozbalením se kontrolují cesty a odmítají symbolické odkazy. Používají se systémové nástroje `zip`, `zipinfo` a `ditto`, bez shellové interpretace názvů.
+- **Archivy** přes File → Pack files… a Unpack files… nebo dvojici ikon v liště. ZIP, 7z, TAR, TAR.GZ, TAR.BZ2 a TAR.XZ lze vytvořit i rozbalit. RAR lze rozbalit. Cílem je druhý místní panel, rozbalení vytváří novou složku.
+- **Strom složek** přes View → Show tree view, ikonu v liště nebo Cmd+J. Zobrazuje se v aktivním tabu a rozbaluje větve na požádání. Kliknutí na složku zobrazí její obsah v panelu. Podporuje místní složky i připojené servery.
+- **Místní terminál** přes File → Show Terminal, ikonu v liště nebo Cmd+Option+T. Nová relace začne v aktivní místní složce. Skrytí zachová běžící shell i jeho pracovní složku. Po příkazu `exit` lze spustit novou relaci.
 - Kontrolní součty SHA-256 a SHA-512 jednoho nebo více vybraných souborů přes File → Calculate checksum… nebo kontextovou nabídku seznamu i ikon. Výpočet na pozadí s průběhem, zastavením a opakováním; u jednoho souboru porovnání s vloženým součtem. Kopírování a export dokončených výsledků pro systémový `shasum`.
 - File → Verify checksum manifest… načte seznam součtů, ukáže cesty k souborům a po spuštění ověření zobrazí shodu, neshodu nebo chybu čtení u každé položky.
 - Mark → Compare folders porovná otevřené složky podle přesného názvu. Volba Procházet podsložky projde také odpovídající větve a ukáže relativní cestu. Režim Údaje zohledňuje velikost a čas změny, režim Obsah souborů porovnává bajty a hlásí případné chyby při čtení. U odkazů se porovnává jejich cíl. Výsledek lze použít k výběru viditelných rozdílů a složek, které je obsahují.
@@ -84,6 +86,9 @@ Skripty ukládají build a cache do `.build`. Pokud prostředí Codexu blokuje v
 | Cmd+Shift+F | Hledání v podsložkách |
 | Cmd+F | Zobrazení/skrytí filtru aktuální složky |
 | Cmd+Option+B | Zobrazení/skrytí plochého výpisu souborů včetně podsložek |
+| Cmd+J | Zobrazení/skrytí stromu složek v aktivním tabu |
+| Cmd+Option+T | Zobrazení/skrytí místního terminálu |
+| Cmd+I / Cmd+P | Vytvořit / rozbalit archiv |
 | Cmd+Shift+R | Obnova |
 | Cmd+Shift+. | Skryté soubory |
 | Cmd+Shift+C | Kopírování vybraných cest |
@@ -99,13 +104,21 @@ Skripty ukládají build a cache do `.build`. Pokud prostředí Codexu blokuje v
 
 Na Macu může být pro F-klávesy potřeba Fn, případně změna nastavení funkčních kláves v systému. V textových polích zůstávají standardní textové klávesy. Dvojklik otevírá položky. Nastavení aplikace otevřete přes ozubené kolo nebo Cmd+čárka.
 
+## Připojení k serveru
+
+Přes **Go → Connect to server…**, ikonu sítě v horní liště nebo Cmd+K otevřete správu serverů. Vyberte SFTP, FTP nebo explicitní FTPS a zadejte adresu, port, přihlašovací údaje a počáteční složku. Profily se ukládají do nastavení aplikace a hesla do Klíčenky macOS. U SFTP při prvním připojení porovnejte otisk s údaji správce serveru. Po změně klíče vyžaduje aplikace nové ověření. FTP přenáší údaje bez šifrování.
+
+Po připojení se soubory zobrazí v aktivním tabu. Druhý panel může zůstat místní nebo otevřít jiný server. F5 kopíruje a F6 přesouvá výběr do složky ve druhém panelu. U vzdálených přenosů lze přeskočit existující cíl nebo ponechat obě položky. Operace běží na pozadí a vzdálené dávky se spouštějí přímo. F2 přejmenuje položku, F7 vytvoří složku a F8 po potvrzení trvale maže ze serveru. Tlačítko **Odpojit server** vrátí původní místní složku.
+
+F4 otevře pracovní kopii v nastaveném editoru. Po uložení v editoru zvolte **Nahrát změny** v přehledu **Úpravy souborů na serveru**. Aplikace ověří, že se vzdálený obsah od stažení nezměnil. Když změnu zjistí, ponechá pracovní kopii a ohlásí konflikt.
+
 ## Omezení a další fáze
 
 Přenosy běží na pozadí po jedné dávce. File → Transfer queue → Open transfer manager otevře samostatné okno. Z dialogu F5 nebo F6 přidá F2 dávku a otevře stejný přehled. Čekající dávky lze přeuspořádat nebo odebrat. Aktivní přenos lze pozastavit a obnovit, případně celý zastavit. Pozastavení dalších dávek dovolí aktivnímu přenosu doběhnout. Při chybě se další dávky pozastaví do kontroly výsledku. Čekající dávky se po restartu obnoví pozastavené. Po pádu aplikace nabídne fronta také obnovení zbývajících položek přerušené dávky. U právě zpracovávané položky ukáže zdroj, cíl a cestu k případné dočasné kopii. Po kontrole ji můžete také zařadit s dotazem u kolize. Historie posledních 20 výsledků je dostupná do skrytí nebo ukončení aplikace.
 
 Kopie vzniká v soukromé dočasné složce v cíli a zveřejní se atomicky. Potvrzené nahrazení vymění běžný soubor až po dokončení nové kopie. Pokud se cíl při zpracování změní, aplikace nabídne nové rozhodnutí nebo ponechá původní položku v dočasné složce a oznámí její cestu. Přesun na stejném svazku bez nahrazení používá rychlé přejmenování. Ostatní přesuny odstraní zdroj až po dokončení, ověření a zveřejnění kopie. Při zastavení aplikace uklidí nedokončenou kopii, případnou chybu úklidu oznámí s cestou. Běžné ukončení počká na zastavení aktivního přenosu.
 
-Objem a zbývající čas jsou odhady podle logických bajtů souborů. Zdroj během kopírování neměňte. Pauza a zastavení se projeví při nejbližší kontrole v přenosu. Blokující systémové volání na nedostupném disku může zastavení zdržet. Slučování složek a aplikační undo zůstávají dalšími rozšířeními. Přesun do Koše lze obnovit ve Finderu. ZIP a rozbalení mají indikátor práce. U velkých složek může první načtení metadat a řazení trvat déle. Změny výběru používají už seřazený seznam.
+Objem a zbývající čas jsou odhady podle logických bajtů souborů. Zdroj během kopírování neměňte. Pauza a zastavení se projeví při nejbližší kontrole v přenosu. Blokující systémové volání na nedostupném disku může zastavení zdržet. Slučování složek a aplikační undo zůstávají dalšími rozšířeními. Přesun do Koše lze obnovit ve Finderu. Balení a rozbalení archivů mají indikátor práce. U velkých složek může první načtení metadat a řazení trvat déle. Změny výběru používají už seřazený seznam.
 
 Přetažení vždy kopíruje, pro přesun použijte F6. Cílem je cesta v horním řádku panelu, i když pustíte soubory nad řádkem podsložky; zvýrazní se celý panel. Přetažení do stejné složky nebo do potomka přetahované položky se odmítne. Pro duplikaci ve stejné složce použijte F5 nebo vložení s volbou „Ponechat obě“. Odchozí přetahování z ikon, přetažení přímo do podsložky, spring-loaded složky a slíbené soubory bez hotové cesty zatím nejsou podporované; z ikon lze používat kopírování/vložení přes schránku.
 
@@ -115,7 +128,7 @@ Výpočet velikosti vrací součet logických délek běžných souborů v okam�
 
 Kontrolní součty se počítají po blocích po 1 MiB systémovým CryptoKit, bez načtení celého souboru do paměti. Složky, symbolické odkazy a speciální soubory se odmítají. Změna velikosti, času změny nebo identity souboru při čtení vede k chybě; soubory se nezamykají a nejde o neměnný snapshot. Při zastavení zůstávají hotové součty v přehledu, kopírování a export vyžadují celou dávku bez chyb. Zavření přehledu požádá o zastavení; zablokované systémové čtení může reakci oddálit. Export `SHA256SUMS`/`SHA512SUMS` používá absolutní cesty a escapování názvů kompatibilní se `shasum -a 256 -c SHA256SUMS` nebo `shasum -a 512 -c SHA512SUMS`. Vytvoří nový soubor, existující cíl nepřepíše. Ověření manifestu přijímá text UTF-8 s řádky LF, jeden algoritmus SHA-256 nebo SHA-512 a klasický formát názvů ze systémového `shasum`. Relativní cesty se vyhodnotí vůči složce manifestu, absolutní cesty se použijí přímo. Limit je 8 MiB a 25 000 položek.
 
-ZIP nepodporuje hesla, ostatní formáty ani rozbalení archivů obsahujících symbolické odkazy. Archivy musí být důvěryhodné z hlediska objemu dat; zatím není limit rozbalené velikosti. Aplikace běží s oprávněními přihlášeného uživatele; chráněné složky podléhají systémovým oprávněním macOS. Oprávnění se neobcházejí.
+Rozbalení kontroluje cesty, odmítá odkazy a zvláštní soubory a průběžně kontroluje dostupné místo. Výsledek se objeví v cílové složce po dokončení celé operace. Archivy chráněné heslem nejsou podporovány. Aplikace běží s oprávněními přihlášeného uživatele a chráněné složky podléhají systémovým oprávněním macOS.
 
 Podrobný další plán a vyhodnocení Windows jsou v [docs/ROADMAP.md](docs/ROADMAP.md). Výchozí zadání v `prace.md` zůstalo zachováno.
 

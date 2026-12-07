@@ -90,26 +90,15 @@ struct FolderContents<TabBar: View>: View {
                         .accessibilityLabel("Vypnout rekurzivní výpis souborů")
                 }.font(.system(size: 12)).padding(.horizontal, 8).padding(.bottom, 4)
             }
-            if let error = tab.error {
-                ContentUnavailableView {
-                    Label("Složku nelze načíst", systemImage: "folder.badge.questionmark")
-                } description: { Text(error + "\n\nNačtení automaticky zopakujeme, jakmile bude složka opět dostupná.") } actions: {
-                    Button("Zkusit znovu") { tab.refresh(showHidden: model.preferences.showHidden) }
-                    Button("Domů") { navigate(FileManager.default.homeDirectoryForCurrentUser) }
+            HStack(spacing: 0) {
+                if tab.folderTreeVisible {
+                    FolderTreeView(tab: tab, showHidden: model.preferences.showHidden) { directory in
+                        navigate(directory)
+                        model.focusRequest += 1
+                    }.frame(width: 170)
+                    Divider()
                 }
-            } else {
-                Group {
-                    if tab.iconView && !tab.recursiveFiles { iconGrid } else { fileTable }
-                }
-                .overlay(Rectangle().strokeBorder(CommanderStyle.border, lineWidth: 1))
-                .overlay {
-                    if tab.loading && tab.entries.isEmpty {
-                        ProgressView("Načítání složky…").font(.caption).allowsHitTesting(false)
-                    } else if tab.visibleEntries.isEmpty {
-                        ContentUnavailableView(tab.query.isEmpty ? "Prázdná složka" : "Žádná shoda", systemImage: tab.query.isEmpty ? "folder" : "magnifyingglass", description: Text(tab.query.isEmpty ? "F7 vytvoří novou složku." : "Zkuste jiný název nebo hledání v podsložkách."))
-                            .allowsHitTesting(false)
-                    }
-                }
+                listing.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .background(CommanderStyle.chrome)
@@ -136,6 +125,30 @@ struct FolderContents<TabBar: View>: View {
         }
     }
 
+    @ViewBuilder private var listing: some View {
+        if let error = tab.error {
+            ContentUnavailableView {
+                Label("Složku nelze načíst", systemImage: "folder.badge.questionmark")
+            } description: { Text(error + "\n\nNačtení automaticky zopakujeme, jakmile bude složka opět dostupná.") } actions: {
+                Button("Zkusit znovu") { tab.refresh(showHidden: model.preferences.showHidden) }
+                Button("Domů") { navigate(FileManager.default.homeDirectoryForCurrentUser) }
+            }
+        } else {
+            Group {
+                if tab.iconView && !tab.recursiveFiles { iconGrid } else { fileTable }
+            }
+            .overlay(Rectangle().strokeBorder(CommanderStyle.border, lineWidth: 1))
+            .overlay {
+                if tab.loading && tab.entries.isEmpty {
+                    ProgressView("Načítání složky…").font(.caption).allowsHitTesting(false)
+                } else if tab.visibleEntries.isEmpty {
+                    ContentUnavailableView(tab.query.isEmpty ? "Prázdná složka" : "Žádná shoda", systemImage: tab.query.isEmpty ? "folder" : "magnifyingglass", description: Text(tab.query.isEmpty ? "F7 vytvoří novou složku." : "Zkuste jiný název nebo hledání v podsložkách."))
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+    }
+
     private var locationMenu: some View {
         Menu {
                 Menu("Oblíbené složky") { FavoritesMenuContents(model: model, folder: tab, isLeft: isLeft) }
@@ -158,6 +171,7 @@ struct FolderContents<TabBar: View>: View {
     }
 
     private var locationName: String {
+        if let remote = tab.remote { return remote.profile.name.isEmpty ? remote.profile.host : remote.profile.name }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         if tab.directory.path == home || tab.directory.path.hasPrefix(home + "/") { return NSUserName() }
         return (try? tab.directory.resourceValues(forKeys: [.volumeNameKey]).volumeName) ?? "/"
@@ -166,13 +180,17 @@ struct FolderContents<TabBar: View>: View {
     private var pathBar: some View {
         HStack(spacing: 8) {
             locationMenu
+            if tab.remote != nil {
+                Button { model.disconnect(tab) } label: { Image(systemName: "eject") }
+                    .buttonStyle(.plain).help("Odpojit server").accessibilityLabel("Odpojit server").disabled(model.busy)
+            }
             TextField("Cesta ke složce", text: $path)
                 .focused($pathFocused)
                 .font(.system(size: 13, weight: .medium, design: .monospaced)).textFieldStyle(.plain)
                 .padding(.horizontal, 4).frame(height: 23).background(Color.white)
                 .overlay(Rectangle().strokeBorder(Color(white: isActive ? 0.65 : 0.78)))
                 .onSubmit {
-                    do { navigate(try DirectoryReader.directory(at: path, relativeTo: tab.directory)); pathFocused = false; filesFocused = true; model.focusRequest += 1 }
+                    do { navigate(try tab.resolveDirectory(path)); pathFocused = false; filesFocused = true; model.focusRequest += 1 }
                     catch { model.alertMessage = error.localizedDescription }
                 }
                 .onExitCommand { path = tab.directory.path; pathFocused = false; model.focusRequest += 1 }
@@ -208,7 +226,7 @@ struct FolderContents<TabBar: View>: View {
 
     private var gridParent: URL? {
         guard model.preferences.showParent, tab.directory.path != "/" else { return nil }
-        return tab.directory.deletingLastPathComponent()
+        return tab.parentDirectory
     }
 
     private var iconGrid: some View {
@@ -318,18 +336,18 @@ struct FolderContents<TabBar: View>: View {
             }
             Button("Spočítat velikost…") { activate(); model.calculateSize(Array(urls)) }.disabled(model.busy)
             Button("Kontrolní součty…") { prepare(urls); model.calculateChecksum() }
-                .disabled(model.busy || !tab.entries.filter { urls.contains($0.url) }.allSatisfy { !$0.isDirectory && !$0.isSymbolicLink })
+                .disabled(model.busy || tab.remote != nil || !tab.entries.filter { urls.contains($0.url) }.allSatisfy { !$0.isDirectory && !$0.isSymbolicLink })
             Button("Náhled · F3") { prepare(urls); model.preview() }
             Button("Upravit · F4") { prepare(urls); model.edit() }
             Divider()
-            Button("Kopírovat… · F5") { prepare(urls); model.transfer(.copy) }.disabled(!model.canAddTransfer)
-            Button("Přesunout… · F6") { prepare(urls); model.transfer(.move) }.disabled(!model.canAddTransfer)
+            Button("Kopírovat… · F5") { prepare(urls); model.transfer(.copy) }.disabled(!model.canTransferSelection)
+            Button("Přesunout… · F6") { prepare(urls); model.transfer(.move) }.disabled(!model.canTransferSelection)
             Button("Přejmenovat…") { prepare(urls); model.rename() }.disabled(urls.count != 1 || model.busy)
-            Button("Hromadně přejmenovat…") { prepare(urls); model.showBatchRename() }.disabled(model.busy)
-            Button("Do Koše… · F8") { prepare(urls); model.trash() }.disabled(model.busy)
+            Button("Hromadně přejmenovat…") { prepare(urls); model.showBatchRename() }.disabled(model.busy || tab.remote != nil)
+            Button(tab.remote == nil ? "Do Koše… · F8" : "Smazat ze serveru… · F8") { prepare(urls); model.trash() }.disabled(model.busy)
             Divider()
             Button("Kopírovat cesty") { prepare(urls); model.copyPaths() }
-            Button("Ukázat ve Finderu") { NSWorkspace.shared.activateFileViewerSelecting(Array(urls)) }
+            Button("Ukázat ve Finderu") { NSWorkspace.shared.activateFileViewerSelecting(Array(urls)) }.disabled(tab.remote != nil)
         }
         Button("Nová složka… · F7") { activate(); model.newItem(directory: true) }.disabled(model.busy)
         Button("Nový soubor…") { activate(); model.newItem(directory: false) }.disabled(model.busy)
@@ -389,8 +407,11 @@ struct FileIcon: View {
         Group {
             if item.isDirectory {
                 Image(systemName: "folder.fill").resizable().scaledToFit().foregroundStyle(CommanderStyle.folder)
-            } else {
+            } else if item.url.isFileURL {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path)).resizable().interpolation(.high).scaledToFit()
+            } else {
+                let type = UTType(filenameExtension: item.fileExtension) ?? .data
+                Image(nsImage: NSWorkspace.shared.icon(for: type)).resizable().scaledToFit()
             }
         }.frame(width: size, height: size)
     }

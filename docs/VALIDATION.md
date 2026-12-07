@@ -287,3 +287,18 @@ Položka `..` byla první a vybraná po otevření složky. Šipka doprava vybra
 - Ikona Soubory včetně podsložek zobrazila tři soubory ze tří úrovní v jednom panelu. Sloupec Složka ukázal relativní umístění a prázdný adresář se ve výpisu neobjevil. Cmd+Option+B obnovilo původní ikonový pohled.
 - Option+F6 otevřelo přejmenování výběru. Maska `[C]_[N]`, čítač od 7 s krokem 2 a třemi číslicemi a regulární nahrazení pomocí `$1` a `$2` zobrazily `007-photo-bird.jpg`, `009-photo-cat.jpg` a `011-photo-dog.jpg`. Po potvrzení byly všechny tři soubory přejmenovány v původních složkách. Kontrola ověřila jejich obsah.
 - Automatické testy pokrývají masky, Unicode, čítač, výměnu jmen, kolize a návrat ke starému názvu po selhání. Rekurzivní výpis byl ověřen pro skryté soubory a symbolický odkaz s cyklem. Testovací tab byl zavřen a původní cesty panelů obnoveny.
+
+## SFTP a FTP — 7. prosince 2026
+
+- Místní testovací servery SFTP a FTP ověřily přihlášení heslem, seznam, nahrání souboru, přejmenování českého názvu s mezerami, přesun na serveru, stažení a přesun složky na místní disk i rekurzivní mazání.
+- SFTP odmítlo jiný klíč hostitele. Oba protokoly uložily změny pracovní kopie. Při souběžné změně na serveru aplikace zachovala vzdálenou i místní verzi a uklidila dočasný upload.
+- V sestavené aplikaci Cmd+K otevřelo správu serverů. Po ověření otisku zobrazil levý panel soubory SFTP a pravý se nezávisle připojil k FTP. F5 přeneslo soubor z FTP do SFTP pod číslovaným názvem. Obsah stažené kopie se shodoval se zdrojem. Odpojení obou panelů vrátilo jejich místní složky.
+- Prošlo všech 97 automatických testů včetně vytvoření, aktualizace a odstranění zkušebního hesla v Klíčence. Testovací servery byly ukončeny a jejich data odstraněna.
+
+## Archivy, strom a terminál — 7. prosince 2026
+
+Ověřeno na macOS 27.2. Prošlo všech 101 automatických testů a kontrola podpisu sestavené aplikace.
+
+- **Archivy.** Testy balení a rozbalení ZIP, 7z, TAR, TAR.GZ, TAR.BZ2 a TAR.XZ obsahují názvy s diakritikou. Testy ověřují také zachování existujícího cíle a úklid při odmítnutí odkazu. V aplikaci byl 7z vytvořen v druhém panelu a rozbalen zpět se stejným obsahem. Rozbalený vzorek RAR5 odpovídá očekávanému CRC32. [Vzorek libarchive](https://github.com/libarchive/libarchive/blob/v3.7.4/libarchive/test/test_read_format_rar5.c)
+- **Strom složek.** Test ověřuje skryté složky a vynechání odkazů. V aplikaci Cmd+J otevřelo strom, rozbalení odhalilo podsložku a výběr zobrazil její obsah v panelu. Strom nad vzdáleným serverem nebyl ručně ověřen.
+- **Terminál.** V aplikaci Cmd+Option+T otevřelo relaci v testovací podsložce. Příkaz `pwd` zobrazil správnou cestu. Skrytí a opětovné otevření zachovalo relaci a `exit` zpřístupnil nové spuštění.

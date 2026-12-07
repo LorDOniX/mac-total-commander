@@ -11,6 +11,16 @@ public struct FileEntry: Identifiable, Hashable, Sendable {
     public let ownerPermissions: String
     public var fileExtension: String { url.pathExtension.lowercased() }
 
+    public init(session: RemoteSession, directory: String, item: RemoteItem) throws {
+        url = session.url(try RemotePath.child(directory, item.name))
+        name = item.name
+        isDirectory = item.kind == .directory
+        isSymbolicLink = item.kind == .link
+        size = item.size
+        modified = item.modified
+        ownerPermissions = item.permissions
+    }
+
     public init(url: URL) throws {
         let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey])
         self.url = url
@@ -41,6 +51,17 @@ public enum SortField: String, CaseIterable, Codable, Sendable {
 }
 
 public enum DirectoryReader {
+    public static func readFolders(_ directory: URL, showHidden: Bool) throws -> [URL] {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
+        let urls = try FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: Array(keys), options: showHidden ? [] : [.skipsHiddenFiles]
+        )
+        return urls.filter {
+            guard let values = try? $0.resourceValues(forKeys: keys) else { return false }
+            return values.isDirectory == true && values.isSymbolicLink == false
+        }
+    }
+
     public static func read(_ directory: URL, showHidden: Bool) throws -> [FileEntry] {
         let urls = try FileManager.default.contentsOfDirectory(
             at: directory,

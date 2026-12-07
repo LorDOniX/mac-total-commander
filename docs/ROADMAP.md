@@ -15,7 +15,7 @@ Základní funkce požadované v `prace.md` jsou implementované. Nad rámec zad
 5. **Hotovo:** oblíbená místa, připnuté taby chráněné před zavřením, obnova pohledu a řazení pro každý tab. Oblíbené jsou dostupné v liště i nabídce míst a mají editor přidání/odebrání/pořadí. Navíc Cmd+L, Ctrl+Tab / Ctrl+Shift+Tab a otevření složky v novém tabu či druhém panelu. Přejmenování uživatelských názvů záložek nebo zamknutí cesty tabu zůstává na další rozšíření.
 6. Klávesové přepínání panelů, výběr a přístupné popisy jsou součástí aktuálního ovládání. Editor zkratek a průchod s VoiceOverem zůstávají dalšími kroky.
 7. **Částečně hotovo:** výpočet logických velikostí vybraných položek nebo aktuální složky na požádání (View → Calculate size…, Cmd+Shift+I, kontextové nabídky seznamu i ikon). Přehled nabízí počty souborů/složek/odkazů, zastavení, nový výpočet, kopírování výsledku a označení neúplného součtu při chybách. Skryté soubory a balíčky se počítají, symbolické odkazy se neprocházejí, vnořené svazky se vynechávají. Zbývá integrace naměřených velikostí do sloupců s bezpečnou invalidací keše, kešování ikon/metadat a virtualizace pro statisíce položek.
-8. Podepsaná a notarizovaná aplikace, vlastní ikona, DMG, automatické aktualizace a testování na podporovaných verzích macOS.
+8. **Hotovo:** vlastní ikona aplikace. Podepsaná a notarizovaná aplikace, DMG, automatické aktualizace a testování na podporovaných verzích macOS zůstávají v plánu.
 
 Přesun mezi svazky, plný disk a odpojení během kopírování byly ověřeny na dočasném diskovém obrazu. Automatické testy pokrývají také oprávnění a obnovu dávky. Výpadek síťového čtení byl ověřen na místním připojení WebDAV. Ověření na fyzickém externím zařízení a dalších síťových filesystémech zůstává otevřené.
 
@@ -29,16 +29,15 @@ Konkrétní neaktivní položky horních nabídek a jejich další plán jsou v 
 - **Hotovo:** hromadné přejmenování s maskami, čítačem, regulárními výrazy, náhledem a kontrolou kolizí. Při chybě během dávky se aplikace pokusí vrátit přesunuté položky na původní názvy.
 - **Hotovo:** plochý výpis souborů z aktuálního tabu a všech jeho podsložek se sloupcem relativní cesty a sledováním změn.
 - **Částečně hotovo:** rekurzivní hledání podle části názvu nebo masky, typu položky, rozsahu velikosti a data změny. Hledání podle obsahu podporuje doslovný text v UTF-8 a ukazuje první odpovídající řádek. Zbývá Spotlight a uložené dotazy.
-- Archivy jako virtuální složky, 7z/tar/gzip, šifrování, limit rozbaleného objemu a ochrana proti zahlcení disku.
+- **Hotovo:** balení a rozbalení ZIP, 7z a TAR včetně GZIP, BZIP2 a XZ, rozbalení RAR, kontrola cest a dostupného místa. Archivy jako virtuální složky, šifrování a uživatelsky nastavitelný limit rozbaleného objemu jsou další rozšíření.
 - Vlastnosti souborů: oprávnění, vlastník, extended attributes, tagy, symbolické odkazy a aliasy.
-- Integrovaný terminál v aktuální složce, uživatelské příkazy a více profilů editorů.
+- **Hotovo:** rozbalovací strom místních a vzdálených složek v tabu a integrovaný terminál v aktuální místní složce. Uživatelské příkazy a více profilů editorů zůstávají v plánu.
 - Podrobné logy operací, aplikační undo tam, kde lze spolehlivě zachovat původní data.
 
 ## Fáze 4 — vzdálené zdroje a rozšíření
 
-- SFTP/SSH, WebDAV, případně FTP/FTPS podle reálné potřeby. Připojené SMB svazky lze už nyní procházet jako lokální složky; vlastní správce SMB připojení zatím není.
+- **Hotovo:** SFTP, FTP a explicitní FTPS s uloženými profily, hesly v Klíčence, výpisem v panelech, přesuny, kopírováním, mazáním a úpravami přes pracovní kopii. WebDAV a vlastní správce SMB připojení zůstávají plánované. Připojené SMB svazky lze procházet jako lokální složky.
 - Cloudová úložiště přes poskytovatele souborů; práce s nedostupnými/offline položkami.
-- Uložená připojení a bezpečné ukládání tajemství do Keychainu.
 - Rozhraní poskytovatelů souborů (lokální, archiv, síť) a teprve poté pluginy.
 
 ## Windows: kolik práce navíc

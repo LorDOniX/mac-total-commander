@@ -4,10 +4,19 @@ cd "${0:A:h:h}"
 
 export CLANG_MODULE_CACHE_PATH="$PWD/.build/module-cache"
 export SWIFT_MODULECACHE_PATH="$PWD/.build/module-cache"
+# SwiftTerm can render without Metal when the optional Xcode toolchain is absent.
+if [[ -z "${(M)@:#--build-system*}" ]] && ! xcrun metal --version >/dev/null 2>&1; then
+    set -- --build-system native "$@"
+fi
 swift build -c release --scratch-path .build --cache-path .build/cache --config-path .build/config --security-path .build/security "$@"
 binary_dir=$(swift build -c release --show-bin-path --scratch-path .build --cache-path .build/cache --config-path .build/config --security-path .build/security "$@")
 app_path="$PWD/dist/Mac Commander.app"
 mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
+
+cp Resources/AppIcon.icns "$app_path/Contents/Resources/AppIcon.icns"
+/usr/bin/install -m 644 .build/checkouts/SwiftTerm/LICENSE "$app_path/Contents/Resources/SwiftTerm-LICENSE.txt"
+/usr/bin/ditto "$binary_dir/SwiftTerm_SwiftTerm.bundle" "$app_path/Contents/Resources/SwiftTerm_SwiftTerm.bundle"
+
 cp "$binary_dir/MacCommander" "$app_path/Contents/MacOS/MacCommander"
 cat > "$app_path/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -17,9 +26,10 @@ cat > "$app_path/Contents/Info.plist" <<'PLIST'
   <key>CFBundleIdentifier</key><string>cz.makudera.maccommander</string>
   <key>CFBundleName</key><string>Mac Commander</string>
   <key>CFBundleDisplayName</key><string>Mac Commander</string>
+  <key>CFBundleIconFile</key><string>AppIcon.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleVersion</key><string>2</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>

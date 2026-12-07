@@ -20,6 +20,10 @@ struct CommanderView: View {
                 }
             }
             .padding(.horizontal, 4)
+            if model.terminalVisible, let terminal = model.terminal {
+                Divider()
+                CommanderTerminalPane(model: model, terminal: terminal).frame(height: 225)
+            }
             if let progress = model.transferProgress { TransferView(model: model, progress: progress) }
             if !model.transferQueue.isEmpty || !model.transferHistory.isEmpty || model.transferQueuePaused ||
                 model.transferQueueStorageIssue != nil || model.transferRecovery != nil {
@@ -30,7 +34,7 @@ struct CommanderView: View {
         }
         .background(CommanderStyle.chrome)
         .preferredColorScheme(.light)
-        .navigationTitle(model.tab.directory.path)
+        .navigationTitle(model.tab.location.display)
         .background(MainWindowReader(model: model))
         .onAppear {
             model.refreshAll()
@@ -88,6 +92,8 @@ struct CommanderView: View {
         .sheet(item: $model.manifestRequest) { request in ManifestView(url: request.url) }
         .sheet(item: $model.comparisonRequest) { request in FolderComparisonView(model: model, request: request) }
         .sheet(item: $model.batchRenameRequest) { request in BatchRenameView(model: model, request: request) }
+        .sheet(isPresented: $model.showServers) { ServerConnectionsView(model: model, target: model.tab) }
+        .sheet(isPresented: $model.showRemoteEdits) { RemoteEditsView(model: model) }
     }
 
     private var header: some View {
@@ -101,7 +107,7 @@ struct CommanderView: View {
                 tool("arrow.right.circle.fill", "Vpřed", color: CommanderStyle.green, disabled: model.tab.forward.isEmpty) { model.tab.goForward(showHidden: model.preferences.showHidden) }
             }
             CommanderToolGroup {
-                tool("arrow.up.circle.fill", "O úroveň výše · Backspace", color: CommanderStyle.green, disabled: model.tab.directory.path == "/") { model.tab.navigate(model.tab.directory.deletingLastPathComponent(), showHidden: model.preferences.showHidden) }
+                tool("arrow.up.circle.fill", "O úroveň výše · Backspace", color: CommanderStyle.green, disabled: model.tab.directory.path == "/") { model.tab.navigate(model.tab.parentDirectory, showHidden: model.preferences.showHidden) }
                 tool("house.fill", "Domovská složka", color: CommanderStyle.folder) { model.tab.navigate(FileManager.default.homeDirectoryForCurrentUser, showHidden: model.preferences.showHidden) }
             }
             CommanderToolGroup {
@@ -119,25 +125,34 @@ struct CommanderView: View {
                 tool("arrow.left.arrow.right", "Prohodit panely · ⌘U", color: CommanderStyle.green) { model.swapPanels() }
             }
             CommanderToolGroup {
-                tool("shippingbox", "Zabalit ZIP do druhého panelu", color: CommanderStyle.folder, disabled: model.busy || model.selected.isEmpty) { model.zip() }
-                tool("shippingbox.and.arrow.backward", "Rozbalit ZIP do druhého panelu", color: CommanderStyle.folder, disabled: model.busy || model.selected.count != 1 || model.selected.first?.fileExtension != "zip") { model.unzip() }
+                tool("shippingbox", "Zabalit do archivu v druhém panelu", color: CommanderStyle.folder, disabled: !model.canPackArchives) { model.packArchive() }
+                tool("shippingbox.and.arrow.backward", "Rozbalit archiv do druhého panelu", color: CommanderStyle.folder, disabled: !model.canUnpackArchive) { model.unpackArchive() }
             }
             CommanderToolGroup {
-                tool("binoculars.fill", "Hledat v podsložkách · ⌘⇧F", color: .gray) { model.showSearch = true }
+                tool("binoculars.fill", "Hledat v podsložkách · ⌘⇧F", color: .gray, disabled: model.tab.remote != nil) { model.showSearch = true }
                 tool("line.3.horizontal.decrease", "Filtrovat aktuální složku · ⌘F", color: .gray) { model.tab.filterVisible.toggle() }
                 CommanderToolButton(icon: "list.bullet.indent", help: "Soubory včetně podsložek · ⌘⌥B",
-                                    selected: model.tab.recursiveFiles) { model.toggleRecursiveFiles() }
+                                    selected: model.tab.recursiveFiles, disabled: model.tab.remote != nil) { model.toggleRecursiveFiles() }
             }
             CommanderToolGroup {
                 CommanderToolButton(icon: "eye", help: "Skryté soubory · ⌘⇧.", color: CommanderStyle.green, selected: model.preferences.showHidden) { model.preferences.showHidden.toggle() }
                 CommanderToolButton(icon: "list.bullet", help: "Seznam", selected: !model.tab.iconView && !model.tab.recursiveFiles) { model.setIconView(false) }
                 CommanderToolButton(icon: "square.grid.2x2", help: "Ikony", selected: model.tab.iconView && !model.tab.recursiveFiles) { model.setIconView(true) }
+                CommanderToolButton(icon: "sidebar.left", help: "Strom složek · ⌘J", selected: model.tab.folderTreeVisible) { model.tab.folderTreeVisible.toggle() }
             }
             CommanderToolGroup {
                 tool("pencil", "Přejmenovat · F2", color: CommanderStyle.folder, disabled: model.busy || model.selected.count != 1) { model.rename() }
                 tool("list.number", "Hromadně přejmenovat · ⌥F6", color: CommanderStyle.folder,
-                     disabled: model.busy || model.selected.isEmpty) { model.showBatchRename() }
+                     disabled: model.busy || model.tab.remote != nil || model.selected.isEmpty) { model.showBatchRename() }
                 tool("doc.on.clipboard", "Kopírovat vybrané cesty · ⌘⇧C", disabled: model.selected.isEmpty) { model.copyPaths() }
+            }
+            CommanderToolGroup {
+                CommanderToolButton(icon: "terminal", help: "Místní terminál · ⌘⌥T",
+                                    selected: model.terminalVisible, disabled: !model.canToggleTerminal) { model.toggleTerminal() }
+                tool("network", "Připojení k serveru · ⌘K", disabled: model.busy) { model.showServers = true }
+                if !model.remoteEdits.isEmpty {
+                    tool("square.and.arrow.up", "Úpravy souborů na serveru") { model.showRemoteEdits = true }
+                }
             }
             CommanderToolGroup {
                 SettingsLink { Image(systemName: "gearshape.fill").font(.system(size: 17)).foregroundStyle(.gray).frame(width: 31, height: 25) }
@@ -167,7 +182,7 @@ struct CommanderView: View {
                 Text("· \(model.message)").foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 8)
-            if let values = try? model.tab.directory.resourceValues(forKeys: [.volumeAvailableCapacityKey, .volumeTotalCapacityKey]),
+            if model.tab.remote == nil, let values = try? model.tab.directory.resourceValues(forKeys: [.volumeAvailableCapacityKey, .volumeTotalCapacityKey]),
                let free = values.volumeAvailableCapacity, let total = values.volumeTotalCapacity {
                 Text("Volno: \(DisplayFormat.size(Int64(free), exact: false)) / \(DisplayFormat.size(Int64(total), exact: false))")
                     .monospacedDigit().padding(.horizontal, 5).frame(height: 23)
@@ -186,10 +201,10 @@ struct CommanderView: View {
             action("F2", "Přejmenovat", "pencil", enabled: !model.busy && model.selected.count == 1, perform: model.rename)
             action("F3", "Náhled", "eye", enabled: !model.busy && !model.selected.isEmpty, perform: model.preview)
             action("F4", "Upravit", "square.and.pencil", enabled: !model.busy && !model.selected.isEmpty, perform: model.edit)
-            action("F5", "Kopírovat", "doc.on.doc", enabled: model.canAddTransfer && !model.selected.isEmpty) { model.transfer(.copy) }
-            action("F6", "Přesunout", "arrow.right.square", enabled: model.canAddTransfer && !model.selected.isEmpty) { model.transfer(.move) }
+            action("F5", "Kopírovat", "doc.on.doc", enabled: model.canTransferSelection && !model.selected.isEmpty) { model.transfer(.copy) }
+            action("F6", "Přesunout", "arrow.right.square", enabled: model.canTransferSelection && !model.selected.isEmpty) { model.transfer(.move) }
             action("F7", "Složka", "folder.badge.plus", enabled: !model.busy) { model.newItem(directory: true) }
-            action("F8", "Do Koše", "trash", enabled: !model.busy && !model.selected.isEmpty, perform: model.trash)
+            action("F8", model.tab.remote == nil ? "Do Koše" : "Smazat", "trash", enabled: !model.busy && !model.selected.isEmpty, perform: model.trash)
             action("F9", "Obnovit", "arrow.clockwise", enabled: !model.busy, perform: model.refreshAll)
         }
         .padding(.horizontal, 8).padding(.bottom, 7)
@@ -205,6 +220,8 @@ struct CommanderView: View {
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
+        if NSApp.modalWindow == nil, event.window?.sheets.isEmpty == true,
+           let handled = model.terminal?.route(event) { return handled }
         if model.handleTextShortcut(event) { return true }
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         if flags == .command, let conflict = model.transferConflict,
@@ -241,9 +258,9 @@ struct CommanderView: View {
         case 101: model.refreshAll()
         case 48: model.switchPanel()
         case 36, 76:
-            if model.tab.parentSelected && model.preferences.showParent { model.tab.navigate(model.tab.directory.deletingLastPathComponent(), showHidden: model.preferences.showHidden) }
+            if model.tab.parentSelected && model.preferences.showParent { model.tab.navigate(model.tab.parentDirectory, showHidden: model.preferences.showHidden) }
             else if !model.busy || model.selected.first?.isDirectory == true { model.openSelected() }
-        case 51: model.tab.navigate(model.tab.directory.deletingLastPathComponent(), showHidden: model.preferences.showHidden)
+        case 51: model.tab.navigate(model.tab.parentDirectory, showHidden: model.preferences.showHidden)
         case 49: model.toggleMark()
         case 109: model.closeMainWindow()
         default: return false

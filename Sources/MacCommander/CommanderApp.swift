@@ -38,6 +38,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApplication.shared.setActivationPolicy(.regular)
+        if let file = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
+           let resources = Bundle.main.resourceURL,
+           let icon = NSImage(contentsOf: resources.appendingPathComponent(file)) {
+            NSApplication.shared.applicationIconImage = icon
+        }
         NSApplication.shared.activate(ignoringOtherApps: true)
         DispatchQueue.main.async { CommanderMenuOrder.apply() }
         menuObserver = NotificationCenter.default.addObserver(forName: NSMenu.didAddItemNotification, object: NSApp.mainMenu, queue: .main) { _ in
@@ -46,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     func applicationDidBecomeActive(_ notification: Notification) { DispatchQueue.main.async { CommanderMenuOrder.apply() } }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationWillTerminate(_ notification: Notification) { model?.terminal?.stop() }
 }
 
 struct PreferencesView: View {

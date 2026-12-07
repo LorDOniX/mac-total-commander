@@ -153,7 +153,7 @@ struct ChecksumView: View {
 
 @MainActor extension CommanderModel {
     var canCalculateChecksum: Bool {
-        !busy && !selected.isEmpty && selected.allSatisfy { !$0.isDirectory && !$0.isSymbolicLink }
+        !busy && tab.remote == nil && !selected.isEmpty && selected.allSatisfy { !$0.isDirectory && !$0.isSymbolicLink }
     }
     func calculateChecksum() {
         guard canCalculateChecksum else { return }

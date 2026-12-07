@@ -116,6 +116,59 @@ struct FileOperationsTests {
         }
     }
 
+    @Test(arguments: ArchiveFormat.writable.filter { $0 != .zip })
+    func additionalArchiveFormatsRoundTrip(_ format: ArchiveFormat) throws {
+        try sandbox { root in
+            let folder = root.appendingPathComponent("-složka")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            let file = folder.appendingPathComponent("příliš žluťoučký.txt")
+            let contents = Data(repeating: 0x45, count: 260_000)
+            try contents.write(to: file)
+            let archive = root.appendingPathComponent("balík." + format.fileExtension)
+            let output = root.appendingPathComponent("rozbaleno")
+            try FileOperations.pack([folder], to: archive, format: format)
+            try FileOperations.unpack(archive, to: output)
+            #expect(try Data(contentsOf: output.appendingPathComponent("-složka/příliš žluťoučký.txt")) == contents)
+            #expect(throws: (any Error).self) { try FileOperations.unpack(archive, to: output) }
+        }
+    }
+
+    @Test func failedTarExtractionDoesNotPublishPartialFiles() throws {
+        try sandbox { root in
+            let file = root.appendingPathComponent("file")
+            let link = root.appendingPathComponent("link")
+            let archive = root.appendingPathComponent("links.tar")
+            let output = root.appendingPathComponent("unpacked")
+            try Data("data".utf8).write(to: file)
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+            try FileOperations.pack([file, link], to: archive, format: .tar)
+            #expect(throws: (any Error).self) { try FileOperations.unpack(archive, to: output) }
+            #expect(!FileOperations.exists(output))
+            #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).sorted() == ["file", "link", "links.tar"])
+        }
+    }
+
+    @Test func compoundArchiveExtensionsAndAliases() {
+        #expect(ArchiveFormat(fileName: "backup.TAR.XZ") == .xzTar)
+        #expect(ArchiveFormat(fileName: "backup.tgz") == .gzipTar)
+        #expect(ArchiveFormat(fileName: "backup.tbz") == .bzipTar)
+        #expect(ArchiveFormat(fileName: "backup.TXZ") == .xzTar)
+        #expect(ArchiveFormat(fileName: "backup.RAR") == .rar)
+        #expect(ArchiveFormat.baseName(of: "backup.2026.tar.gz") == "backup.2026")
+        #expect(ArchiveFormat.baseName(of: "backup.2026.tgz") == "backup.2026")
+        #expect(!ArchiveFormat.writable.contains(.rar))
+    }
+
+    @Test func treeListsOnlyRealDirectoriesAndRespectsHiddenSetting() throws {
+        try sandbox { root in
+            for name in ["visible", ".hidden"] { try FileOperations.createDirectory(named: name, in: root) }
+            try FileOperations.createFile(named: "file", in: root)
+            try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("link"), withDestinationURL: root)
+            #expect(try DirectoryReader.readFolders(root, showHidden: false).map(\.lastPathComponent) == ["visible"])
+            #expect(try DirectoryReader.readFolders(root, showHidden: true).map(\.lastPathComponent).sorted() == [".hidden", "visible"])
+        }
+    }
+
     @Test func foldersFirstCanBeDisabled() throws {
         try sandbox { root in
             try FileOperations.createDirectory(named: "z-folder", in: root)

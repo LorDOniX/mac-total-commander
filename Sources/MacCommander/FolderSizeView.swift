@@ -148,7 +148,7 @@ struct FolderSizeView: View {
 
 @MainActor extension CommanderModel {
     func calculateSize(_ urls: [URL]? = nil) {
-        guard !busy else { return }
+        guard !busy, tab.remote == nil, urls?.allSatisfy(\.isFileURL) != false else { return }
         sizeRequest = FolderSizeRequest(roots: urls ?? (selected.isEmpty ? [tab.directory] : selected.map(\.url)))
     }
 }

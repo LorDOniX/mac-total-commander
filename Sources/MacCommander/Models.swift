@@ -61,6 +61,25 @@ final class FolderTab: Identifiable {
 
     let id = UUID()
     var directory: URL
+    private(set) var remote: RemoteSession?
+    private var localDirectory: URL?
+    var sessionDirectory: URL { localDirectory ?? directory }
+    var location: FileLocation { fileLocation(directory) }
+
+    func fileLocation(_ url: URL) -> FileLocation {
+        if let remote, url.scheme == "commander-remote" { return .remote(remote, url.path.isEmpty ? "/" : url.path) }
+        return .local(url)
+    }
+
+    var parentDirectory: URL {
+        if let remote { return remote.url(RemotePath.parent(directory.path)) }
+        return directory.deletingLastPathComponent()
+    }
+
+    func resolveDirectory(_ path: String) throws -> URL {
+        if let remote { return remote.url(try RemotePath.resolve(path, relativeTo: directory.path)) }
+        return try DirectoryReader.directory(at: path, relativeTo: directory)
+    }
     var entries: [FileEntry] = [] { didSet { entriesRevision = UUID() } }
     @ObservationIgnored private var entriesRevision = UUID()
     @ObservationIgnored private var listingCache: (ListingKey, Listing)?
@@ -71,6 +90,7 @@ final class FolderTab: Identifiable {
     var sort: SortField = .name
     var ascending = true
     var iconView = false
+    var folderTreeVisible = false
     private(set) var recursiveFiles = false
     private(set) var recursiveSkipped = 0
     var pinned = false
@@ -125,7 +145,14 @@ final class FolderTab: Identifiable {
         loading = true
         let location = directory
         let recursiveFiles = recursiveFiles
+        let remote = remote
         let read = Task.detached(priority: recursiveFiles ? .utility : .userInitiated) {
+            if let remote {
+                let entries = try remote.list(location.path).filter { showHidden || !$0.name.hasPrefix(".") }.map {
+                    try FileEntry(session: remote, directory: location.path, item: $0)
+                }
+                return (entries: entries, skipped: 0)
+            }
             if recursiveFiles {
                 let result = try DirectoryReader.readRecursiveFiles(location, showHidden: showHidden)
                 return (entries: result.entries, skipped: result.skipped)
@@ -164,7 +191,7 @@ final class FolderTab: Identifiable {
     }
 
     func setRecursiveFiles(_ enabled: Bool, showHidden: Bool) {
-        guard enabled != recursiveFiles else { return }
+        guard remote == nil, enabled != recursiveFiles else { return }
         resetListing()
         recursiveFiles = enabled
         parentSelected = !enabled && directory.path != "/"
@@ -172,16 +199,45 @@ final class FolderTab: Identifiable {
     }
 
     func navigate(_ url: URL, showHidden: Bool, recordHistory: Bool = true) {
+        if url.isFileURL, remote != nil {
+            remote = nil
+            localDirectory = nil
+            back = []
+            forward = []
+            navigate(url, showHidden: showHidden, recordHistory: false)
+            return
+        }
+        if !url.isFileURL {
+            guard let remote, url.host == remote.url("/").host else { return }
+        }
         if recordHistory && directory != url {
             back.append(directory)
             forward = []
         }
         resetListing()
-        directory = url.standardizedFileURL
+        directory = url.isFileURL ? url.standardizedFileURL : url
         recursiveFiles = false
         query = ""
         parentSelected = directory.path != "/"
         refresh(showHidden: showHidden)
+    }
+
+    func connect(_ session: RemoteSession, path: String, items: [RemoteItem], showHidden: Bool) {
+        if remote == nil { localDirectory = directory }
+        resetListing()
+        remote = session
+        back = []
+        forward = []
+        query = ""
+        recursiveFiles = false
+        directory = session.url(path)
+        entries = items.filter { showHidden || !$0.name.hasPrefix(".") }.compactMap { try? FileEntry(session: session, directory: path, item: $0) }
+        parentSelected = path != "/"
+    }
+
+    func disconnect(showHidden: Bool) {
+        guard remote != nil else { return }
+        navigate(sessionDirectory, showHidden: showHidden, recordHistory: false)
     }
 
     private func resetListing() {
@@ -230,13 +286,20 @@ final class PaneState {
     }
 
     func addTab(showHidden: Bool, url: URL? = nil) {
-        let tab = FolderTab(directory: url ?? current.directory)
+        let previous = current
+        let destination = url ?? previous.directory
+        let tab = FolderTab(directory: previous.sessionDirectory)
         tab.presentation = current.presentation
         tab.pinned = false
         tab.foldersFirst = current.foldersFirst
         tabs.append(tab)
         selectedID = tab.id
-        tab.refresh(showHidden: showHidden)
+        if let remote = previous.remote, !destination.isFileURL {
+            tab.connect(remote, path: destination.path, items: [], showHidden: showHidden)
+            tab.refresh(showHidden: showHidden)
+        } else {
+            tab.navigate(destination, showHidden: showHidden, recordHistory: false)
+        }
     }
 
     func closeTab(_ id: UUID) {
@@ -301,6 +364,12 @@ final class CommanderModel {
     var manifestRequest: ManifestRequest?
     var comparisonRequest: FolderComparisonRequest?
     var batchRenameRequest: BatchRenameRequest?
+    var showServers = false
+    var showRemoteEdits = false
+    var serverProfiles = ServerProfiles.load()
+    var remoteEdits: [RemoteFiles.Edit] = []
+    var terminalVisible = false
+    var terminal: CommanderTerminal?
     var singlePanel = false
     var preferences = Preferences()
     var active: PaneState { activeLeft ? left : right }
@@ -309,7 +378,7 @@ final class CommanderModel {
     var selected: [FileEntry] { tab.selectedEntries }
 
     var session: SavedSession {
-        SavedSession(left: left.tabs.map { $0.directory.path }, right: right.tabs.map { $0.directory.path },
+        SavedSession(left: left.tabs.map { $0.sessionDirectory.path }, right: right.tabs.map { $0.sessionDirectory.path },
                      leftIndex: left.tabs.firstIndex { $0.id == left.selectedID } ?? 0,
                      rightIndex: right.tabs.firstIndex { $0.id == right.selectedID } ?? 0,
                      leftViews: left.tabs.map(\.presentation), rightViews: right.tabs.map(\.presentation), activeLeft: activeLeft)
@@ -369,8 +438,11 @@ final class CommanderModel {
     }
 
     func open(_ item: FileEntry, in folder: FolderTab? = nil) {
+        let folder = folder ?? tab
         if item.isDirectory {
-            (folder ?? tab).navigate(item.url, showHidden: preferences.showHidden)
+            folder.navigate(item.url, showHidden: preferences.showHidden)
+        } else if let remote = folder.remote {
+            fetchRemoteFile(remote, path: item.url.path, action: .open)
         } else if !NSWorkspace.shared.open(item.url) {
             alertMessage = "Soubor se nepodařilo otevřít: \(item.name)"
         }
@@ -380,10 +452,17 @@ final class CommanderModel {
 
     func preview() {
         guard let item = selected.first else { message = "Vyberte položku pro náhled."; return }
+        if let remote = tab.remote { fetchRemoteFile(remote, path: item.url.path, action: .preview); return }
         previewURL = item.url
     }
 
     func edit() {
+        if let remote = tab.remote {
+            if let item = selected.first(where: { !$0.isDirectory && !$0.isSymbolicLink }) {
+                fetchRemoteFile(remote, path: item.url.path, action: .edit)
+            }
+            return
+        }
         let files = selected.filter { !$0.isDirectory }.map(\.url)
         guard !files.isEmpty else { message = "Vyberte soubor k úpravě."; return }
         let editor = URL(fileURLWithPath: preferences.editorPath)
@@ -440,6 +519,7 @@ final class CommanderModel {
     }
 
     func transfer(_ kind: TransferKind) {
+        if tab.remote != nil || other.current.remote != nil { transferRemote(kind); return }
         guard canAddTransfer, !selected.isEmpty else { return }
         let sources = selected.map(\.url)
         let title = kind == .copy ? "Kopírování" : "Přesun"
@@ -484,6 +564,16 @@ final class CommanderModel {
         guard !busy else { return }
         let location = tab.directory
         let title = directory ? "Nová složka" : "Nový soubor"
+        if let remote = tab.remote {
+            guard let name = prompt(title, detail: tab.location.display, initial: "", action: "Vytvořit") else { return }
+            run(title) {
+                try RemoteFiles.create(remote, in: location.path, name: name, folder: directory)
+                var report = OperationReport()
+                report.completed = [remote.url(try RemotePath.child(location.path, name))]
+                return report
+            }
+            return
+        }
         guard let name = prompt(title, detail: location.path, initial: "", action: "Vytvořit") else { return }
         run(title) {
             if directory { try FileOperations.createDirectory(named: name, in: location) }
@@ -495,6 +585,13 @@ final class CommanderModel {
     func rename() {
         guard !busy, selected.count == 1, let item = selected.first,
               let name = prompt("Přejmenovat", detail: item.url.path, initial: item.name, action: "Přejmenovat") else { return }
+        if let remote = tab.remote {
+            run("Přejmenování na serveru") {
+                try RemoteFiles.rename(remote, path: item.url.path, to: name)
+                var report = OperationReport(); report.completed = [item.url]; return report
+            }
+            return
+        }
         run("Přejmenování") {
             try FileOperations.rename(item.url, to: name)
             var report = OperationReport(); report.completed = [item.url]; return report
@@ -504,34 +601,68 @@ final class CommanderModel {
     func trash() {
         guard !busy, !selected.isEmpty else { return }
         let sources = selected.map(\.url)
+        if let remote = tab.remote {
+            guard confirm("Smazat ze serveru?", detail: "Serverové mazání je trvalé. Vybrané položky: \(sources.count)",
+                          action: "Smazat", destructive: true) else { return }
+            run("Smazání na serveru") { try RemoteFiles.delete(remote, paths: sources.map(\.path)) }
+            return
+        }
         guard confirm("Přesunout do Koše?", detail: "Vybrané položky: \(sources.count)\n\n" + sources.prefix(8).map(\.lastPathComponent).joined(separator: "\n"), action: "Do Koše", destructive: true) else { return }
         run("Přesun do Koše") { FileOperations.trash(sources) }
     }
 
-    func zip() {
-        guard !busy, !selected.isEmpty else { return }
+    var canPackArchives: Bool { !busy && tab.remote == nil && other.current.remote == nil && !selected.isEmpty }
+    var canUnpackArchive: Bool {
+        canPackArchives && selected.count == 1 && selected.contains {
+            !$0.isDirectory && !$0.isSymbolicLink && ArchiveFormat(fileName: $0.name) != nil
+        }
+    }
+
+    func packArchive() {
+        guard canPackArchives else { return }
         let sources = selected.map(\.url)
         let destination = other.current.directory
-        let suggestion = sources.count == 1 ? sources[0].deletingPathExtension().lastPathComponent + ".zip" : "Archiv.zip"
-        guard let name = prompt("Vytvořit ZIP", detail: "Cílová složka: \(destination.path)", initial: suggestion, action: "Zabalit") else { return }
-        run("Vytvoření ZIP") {
+        let suggestion = sources.count == 1 ? sources[0].deletingPathExtension().lastPathComponent : "Archiv"
+        let alert = NSAlert()
+        alert.messageText = "Vytvořit archiv"
+        alert.informativeText = "Cílová složka: \(destination.path)"
+        alert.addButton(withTitle: "Zabalit")
+        alert.addButton(withTitle: "Zrušit")
+        let field = NSTextField(string: suggestion)
+        field.frame = NSRect(x: 0, y: 33, width: 420, height: 24)
+        field.setAccessibilityLabel("Název archivu")
+        let formats = NSPopUpButton(frame: NSRect(x: 118, y: 0, width: 172, height: 26), pullsDown: false)
+        formats.addItems(withTitles: ArchiveFormat.writable.map(\.title))
+        formats.setAccessibilityLabel("Formát archivu")
+        let label = NSTextField(labelWithString: "Formát archivu")
+        label.frame = NSRect(x: 0, y: 4, width: 112, height: 18)
+        let controls = NSView(frame: NSRect(x: 0, y: 0, width: 420, height: 57))
+        for control in [field, label, formats] { controls.addSubview(control) }
+        field.nextKeyView = formats
+        alert.accessoryView = controls
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let name = field.stringValue
+        let format = ArchiveFormat.writable[formats.indexOfSelectedItem]
+        run("Vytvoření \(format.title)") {
             try FileOperations.validateName(name)
-            let target = destination.appendingPathComponent(name.hasSuffix(".zip") ? name : name + ".zip")
-            try FileOperations.zip(sources, to: target)
+            let filename = ArchiveFormat(fileName: name) == format ? name : ArchiveFormat.baseName(of: name) + "." + format.fileExtension
+            let target = destination.appendingPathComponent(filename)
+            try FileOperations.pack(sources, to: target, format: format)
             var report = OperationReport(); report.completed = [target]; return report
         }
     }
 
-    func unzip() {
-        guard !busy, selected.count == 1, let item = selected.first, item.fileExtension == "zip" else {
-            message = "Vyberte jeden ZIP archiv."; return
-        }
+    func unpackArchive() {
+        guard canUnpackArchive, let item = selected.first, let format = ArchiveFormat(fileName: item.name) else { return }
         let destination = other.current.directory
-        guard let name = prompt("Rozbalit ZIP", detail: "Nová složka v: \(destination.path)", initial: item.url.deletingPathExtension().lastPathComponent, action: "Rozbalit") else { return }
-        run("Rozbalení ZIP") {
+        let suggestion = ArchiveFormat.baseName(of: item.name)
+        guard let name = prompt("Rozbalit \(format.title)", detail: "Nová složka v: \(destination.path)",
+                                initial: suggestion.isEmpty ? "Archiv" : suggestion, action: "Rozbalit") else { return }
+        run("Rozbalení \(format.title)") {
             try FileOperations.validateName(name)
             let target = destination.appendingPathComponent(name)
-            try FileOperations.unzip(item.url, to: target)
+            try FileOperations.unpack(item.url, to: target)
             var report = OperationReport(); report.completed = [target]; return report
         }
     }
@@ -545,6 +676,7 @@ final class CommanderModel {
     var isCurrentFavorite: Bool { preferences.favoritePaths.contains(tab.directory.path) }
 
     func toggleFavorite(_ directory: URL? = nil) {
+        guard directory?.isFileURL ?? (tab.remote == nil) else { return }
         let path = (directory ?? tab.directory).standardizedFileURL.path
         if preferences.favoritePaths.contains(path) { preferences.favoritePaths.removeAll { $0 == path } }
         else { preferences.favoritePaths.append(path) }
@@ -559,7 +691,7 @@ final class CommanderModel {
     func openSelectedFolder(inNewTab: Bool) {
         guard selected.count == 1, let item = selected.first, item.isDirectory else { return }
         if inNewTab { active.addTab(showHidden: preferences.showHidden, url: item.url); focusRequest += 1 }
-        else { other.current.navigate(item.url, showHidden: preferences.showHidden) }
+        else { openLocation(item.url, from: tab, in: other.current) }
     }
 
     func cycleTab(_ direction: Int) { active.cycleTab(direction); focusRequest += 1 }
@@ -580,7 +712,13 @@ final class CommanderModel {
         if panel.runModal() == .OK, let url = panel.url { preferences.editorPath = url.path }
     }
 
-    func syncOtherPanel() { other.current.navigate(tab.directory, showHidden: preferences.showHidden) }
+    func syncOtherPanel() { openLocation(tab.directory, from: tab, in: other.current) }
+    func openLocation(_ url: URL, from source: FolderTab, in target: FolderTab) {
+        if let remote = source.remote, source !== target {
+            target.connect(remote, path: url.path, items: [], showHidden: preferences.showHidden)
+            target.refresh(showHidden: preferences.showHidden)
+        } else { target.navigate(url, showHidden: preferences.showHidden) }
+    }
     func switchPanel() { activeLeft.toggle(); focusRequest += 1 }
     func toggleRecursiveFiles() {
         tab.setRecursiveFiles(!tab.recursiveFiles, showHidden: preferences.showHidden)

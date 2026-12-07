@@ -103,7 +103,7 @@ final class FolderObservation {
                 let changed = self.pending.intersection(self.directories)
                 self.pending = []
                 self.drainTask = nil
-                for tab in model.visibleFolders where changed.contains(DirectoryMonitor.directoryURL(tab.directory)) {
+                for tab in model.visibleFolders where tab.remote == nil && changed.contains(DirectoryMonitor.directoryURL(tab.directory)) {
                     tab.refresh(showHidden: model.preferences.showHidden)
                 }
                 return
@@ -114,7 +114,7 @@ final class FolderObservation {
     private func retryUnavailableFolders() {
         guard let model else { stop(); return }
         pending.formUnion(fallback)
-        for tab in model.visibleFolders where tab.error != nil { pending.insert(DirectoryMonitor.directoryURL(tab.directory)) }
+        for tab in model.visibleFolders where tab.remote == nil && tab.error != nil { pending.insert(DirectoryMonitor.directoryURL(tab.directory)) }
         if monitorFailed { configure() }
         if !pending.isEmpty { scheduleDrain() }
     }
@@ -126,7 +126,7 @@ extension CommanderModel {
         singlePanel ? [tab] : [left.current, right.current]
     }
     var visibleFolderIDs: [UUID] { visibleFolders.map(\.id) }
-    var observedDirectories: [URL] { visibleFolders.map(\.directory) }
+    var observedDirectories: [URL] { visibleFolders.filter { $0.remote == nil }.map(\.directory) }
     var observedRecursiveDirectories: [URL] { visibleFolders.filter(\.recursiveFiles).map(\.directory) }
 
     func observeFolders() {

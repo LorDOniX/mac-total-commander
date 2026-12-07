@@ -2,17 +2,17 @@
 
 Nabídky **File, Mark, View, Go, Bookmarks** přebírají členění a názvy z dodaných obrázků. Původní souborové operace zůstávají v `File → File operations`, ovládání tabů je v `Window`. Kopírování, vložení a výběr všeho respektují zaměřené textové pole. Dialogy a spodní příkazová lišta zůstávají česky.
 
-Šedé plánované položky jsou zakázaná tlačítka s prázdnou akcí. Nic nespouštějí, nemění data a nemají aktivní klávesovou zkratku. Ostatní položky mohou být dočasně šedé také kvůli výběru (například rozbalení bez vybraného ZIPu).
+Šedé plánované položky jsou zakázaná tlačítka s prázdnou akcí. Nic nespouštějí, nemění data a nemají aktivní klávesovou zkratku. Ostatní položky mohou být dočasně šedé také kvůli výběru (například rozbalení bez vybraného archivu).
 
 ## Základní funkce
 
 | Nabídka | Implementováno |
 | --- | --- |
-| File | Nový tab/soubor/složka, otevření v aplikaci, otevření nativně přes macOS, výběr aplikace, nový tab/druhý panel/oba panely, Finder, hledání, ZIP, hromadné přejmenování s náhledem, vlastnosti vybrané položky, kontrolní součty SHA-256/SHA-512 s průběhem a zastavením, původní operace F2–F9, zavření okna F10. |
+| File | Nový tab/soubor/složka, otevření v aplikaci, otevření nativně přes macOS, výběr aplikace, nový tab/druhý panel/oba panely, Finder, hledání, terminál, balení a rozbalení archivů, hromadné přejmenování s náhledem, vlastnosti vybrané položky, kontrolní součty SHA-256/SHA-512 s průběhem a zastavením, původní operace F2–F9, zavření okna F10. |
 | Mark | Označit/odznačit mezerníkem, masky `*` a `?` a více masek přes `;`, označit vše, odznačit vše, podle přípony a inverze. Kopírování souborů, názvů, názvů bez přípony a celých cest. Vložení souborů do aktivní složky se stejným průběhem a zastavením jako F5. U každé kolize lze přeskočit položku, ponechat obě nebo potvrdit nahrazení běžného souboru. |
-| View | Prohození a sjednocení panelů, složky první, skryté soubory a nadřazený řádek, jeden/dva panely, seznam/ikony, plochý výpis souborů včetně podsložek, řazení podle přípony/názvu/velikosti/data/práv vlastníka, obrácení pořadí, volitelné sloupce a automatická šířka, výpočet velikosti výběru/aktuální složky s průběhem a zastavením, skrytí horní/stavové/příkazové lišty. |
-| Go | Historie zpět/vpřed, nadřazená složka v aktivním/druhém/obou panelech, kořen, domov, upravení cesty, rychlé seznamy historie/tabů/záložek a aktuálně připojené viditelné svazky. Názvy disků jsou načtené ze systému, nikoliv pevně opsané z obrázku. |
-| Bookmarks | Přidání existující složky zadáním cesty, editor s přidáním více složek, odebráním a změnou pořadí, otevření vybrané záložky a přímé položky uložených cest. Explore otevře tentýž přehled. |
+| View | Strom složek, Prohození a sjednocení panelů, složky první, skryté soubory a nadřazený řádek, jeden/dva panely, seznam/ikony, plochý výpis souborů včetně podsložek, řazení podle přípony/názvu/velikosti/data/práv vlastníka, obrácení pořadí, volitelné sloupce a automatická šířka, výpočet velikosti výběru/aktuální složky s průběhem a zastavením, skrytí horní/stavové/příkazové lišty. |
+| Go | Historie zpět/vpřed, nadřazená složka v aktivním/druhém/obou panelech, kořen, domov, upravení cesty, připojení a odpojení SFTP/FTP/FTPS, rychlé seznamy historie/tabů/záložek a aktuálně připojené viditelné svazky. Názvy disků jsou načtené ze systému, nikoliv pevně opsané z obrázku. |
+| Bookmarks | Přidání existující složky zadáním cesty, editor s přidáním více složek, odebráním a změnou pořadí, otevření vybrané záložky a přímé položky uložených cest, profily serverů a hesla v Klíčence. Explore otevře tentýž přehled. |
 
 Maska se porovnává bez ohledu na velikost písmen a respektuje složené/rozložené české znaky. `*.*` znamená všechny názvy včetně souborů bez přípony. Označování pracuje s právě viditelnými položkami; také odpovídající složky lze označit. `..` nikdy nepatří do souborových operací. Práva jsou zatím pouze zobrazovaná oprávnění vlastníka, nikoliv kompletní POSIX režim nebo ACL.
 
@@ -48,19 +48,14 @@ Odhady níže jsou relativní pracnost, ne časový závazek. Každá položka j
 | Nabídka / položka | Co zbývá | Pracnost |
 | --- | --- | --- |
 | File / New window | Nezávislé modely oken, správná vazba menu na aktivní okno, ukládání více relací. | Střední |
-| File / Toggle Terminal | PTY, terminálový emulátor, změny pracovní složky, interaktivní procesy a jejich životní cyklus. | Vysoká |
 | File / Send by email… | Systémový editor zprávy s přílohami a chybami poskytovatelů. Odeslání musí provést uživatel. | Střední |
 | File / Split… a Combine… | Části velkých souborů, průběh, kontrola integrity a chybějících částí, úklid po přerušení. | Střední až vysoká |
 | File / Change permissions… | POSIX režimy a ACL, symlinky, rekurze, náhled zásahů, oprávnění a částečné chyby. | Vysoká |
 | File / Change date… | Vytvoření/změna/přístup, časová pásma, dávky a explicitní náhled výsledku. | Střední |
-| View / Show tree view | Líné načítání stromu, synchronizace s tabem, symlinky, přístupnost a velké adresáře. | Vysoká |
 | View / Sort by Owner a Group | Načítání a kešování identit, chování na síťových svazcích a úplné sloupce. | Střední |
 | View / Customize command bar… | Registr akcí, editor pořadí, zkratky a ukládání konfigurace. | Střední |
-| Go / Connect to server… | Protokoly a připojení, autentizace, chybové stavy a ukládání tajemství. Připojené systémové svazky již procházet lze. | Vysoká |
-| Go / Show open connections… | Správce spojení, odpojování a synchronizace se systémovými mounty. | Střední až vysoká |
 | Go / Android | MTP nebo jiný přenosový backend, zařízení, autorizace a přenosy. | Vysoká |
 | Go / Bonjour services | Objevování služeb v lokální síti a návazné protokoly/připojení. | Střední až vysoká |
-| Bookmarks / Edit credentials… | Keychain a datový model pro síťová připojení; žádná hesla v běžných preferencích. | Střední až vysoká |
 
 Navazuje [ROADMAP.md](ROADMAP.md). Základní menu nepřidává trvalé mazání, automatické odesílání zpráv ani přepisování existujících cílových souborů.
 

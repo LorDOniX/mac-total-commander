@@ -11,7 +11,7 @@ struct FolderComparisonRequest: Identifiable {
 }
 
 @MainActor extension CommanderModel {
-    var canCompareFolders: Bool { !busy && !singlePanel && comparisonRequest == nil }
+    var canCompareFolders: Bool { !busy && !singlePanel && tab.remote == nil && other.current.remote == nil && comparisonRequest == nil }
 
     func compareFolders() {
         guard canCompareFolders else { return }
