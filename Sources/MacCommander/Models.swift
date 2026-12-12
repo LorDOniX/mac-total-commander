@@ -17,6 +17,11 @@ final class Preferences {
     var showCommandBar: Bool { didSet { defaults.set(showCommandBar, forKey: "showCommandBar") } }
     var autoSizeColumns: Bool { didSet { defaults.set(autoSizeColumns, forKey: "autoSizeColumns") } }
     var hiddenColumns: [String] { didSet { defaults.set(hiddenColumns, forKey: "hiddenColumns") } }
+    var showOwnerColumn: Bool { didSet { defaults.set(showOwnerColumn, forKey: "showOwnerColumn") } }
+    var showGroupColumn: Bool { didSet { defaults.set(showGroupColumn, forKey: "showGroupColumn") } }
+    var showFolderSizes: Bool { didSet { defaults.set(showFolderSizes, forKey: "showFolderSizes") } }
+    var commandBar: [String] { didSet { defaults.set(commandBar, forKey: "commandBar") } }
+    var functionKeys: [String: Int] { didSet { defaults.set(functionKeys, forKey: "functionKeys") } }
     private let defaults = UserDefaults.standard
 
     init() {
@@ -32,6 +37,12 @@ final class Preferences {
         showCommandBar = UserDefaults.standard.object(forKey: "showCommandBar") as? Bool ?? true
         autoSizeColumns = UserDefaults.standard.object(forKey: "autoSizeColumns") as? Bool ?? true
         hiddenColumns = UserDefaults.standard.stringArray(forKey: "hiddenColumns") ?? []
+        showOwnerColumn = UserDefaults.standard.bool(forKey: "showOwnerColumn")
+        showGroupColumn = UserDefaults.standard.bool(forKey: "showGroupColumn")
+        showFolderSizes = UserDefaults.standard.bool(forKey: "showFolderSizes")
+        commandBar = UserDefaults.standard.stringArray(forKey: "commandBar") ?? FileCommand.standardBar.map(\.rawValue)
+        functionKeys = (UserDefaults.standard.dictionary(forKey: "functionKeys") as? [String: Int] ?? [:])
+            .filter { (0...12).contains($0.value) }
     }
 }
 
@@ -82,6 +93,7 @@ final class FolderTab: Identifiable {
     }
     var entries: [FileEntry] = [] { didSet { entriesRevision = UUID() } }
     @ObservationIgnored private var entriesRevision = UUID()
+    var contentsRevision: UUID { entriesRevision }
     @ObservationIgnored private var listingCache: (ListingKey, Listing)?
     var selection: Set<URL> = []
     var query = ""
@@ -350,7 +362,8 @@ final class CommanderModel {
     var transferQueuePaused = false
     @ObservationIgnored var transferExecutor: TransferExecutor = { job, cancellation, checkpoint, progress in
         FileOperations.transfer(job.sources, to: job.destination, kind: job.kind, collision: job.collision,
-                                verifyCopy: job.verifyCopy, cancellation: cancellation, beforeItem: checkpoint, progress: progress)
+                                verifyCopy: job.verifyCopy, cancellation: cancellation,
+                                expectedDestination: job.mergeDestination, beforeItem: checkpoint, progress: progress)
     }
     @ObservationIgnored var transferCancellation: TransferCancellation?
     @ObservationIgnored var terminateAfterTransfer = false
@@ -360,6 +373,8 @@ final class CommanderModel {
     var showSearch = false
     var showBookmarks = false
     var sizeRequest: FolderSizeRequest?
+    var mergeRequest: FolderMergeRequest?
+    var showCommandBarEditor = false
     var checksumRequest: ChecksumRequest?
     var manifestRequest: ManifestRequest?
     var comparisonRequest: FolderComparisonRequest?

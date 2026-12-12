@@ -203,7 +203,8 @@ final class SFTPTransport: RemoteTransport {
     private func parseItem(_ name: String, description: String, packet: inout Packet) throws -> RemoteItem {
         let flags = try packet.uint32()
         let size = flags & 1 != 0 ? Int64(clamping: try packet.uint64()) : 0
-        if flags & 2 != 0 { _ = try packet.uint64() }
+        let owner = flags & 2 != 0 ? String(try packet.uint32()) : nil
+        let group = flags & 2 != 0 ? String(try packet.uint32()) : nil
         let mode = flags & 4 != 0 ? try packet.uint32() : 0
         var date = Date.distantPast
         if flags & 8 != 0 {
@@ -222,8 +223,9 @@ final class SFTPTransport: RemoteTransport {
         case 0: description.first == "d" ? .directory : description.first == "l" ? .link : .file
         default: .other
         }
-        let owner = String(description.prefix(4))
-        return RemoteItem(name, kind: kind, size: size, modified: date, permissions: owner.isEmpty ? "—" : owner)
+        let permissions = String(description.prefix(4))
+        return RemoteItem(name, kind: kind, size: size, modified: date, permissions: permissions.isEmpty ? "—" : permissions,
+                          owner: owner, group: group)
     }
 
     private var malformed: CommanderError { .message("Server odeslal neplatnou odpověď SFTP.") }

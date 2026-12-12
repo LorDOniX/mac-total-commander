@@ -95,7 +95,10 @@ final class TransferQueueStore: @unchecked Sendable {
         let jobs = restored.waiting + (restored.active.map { [$0.job] } ?? [])
         guard (restored.version == 2 || (restored.version == 1 && restored.active == nil)),
               Set(jobs.map(\.id)).count == jobs.count,
-              jobs.allSatisfy({ !$0.sources.isEmpty && $0.sources.allSatisfy(isLocalPath) && isLocalPath($0.destination) }),
+              jobs.allSatisfy({ job in
+                  !job.sources.isEmpty && job.sources.allSatisfy(isLocalPath) && isLocalPath(job.destination) &&
+                      (job.mergeDestination.map { $0.url.path == job.destination.path && job.kind == .copy } ?? true)
+              }),
               restored.active.map(validRecovery) ?? true else {
             throw CommanderError.message("Uložená fronta nemá podporovaný formát.")
         }

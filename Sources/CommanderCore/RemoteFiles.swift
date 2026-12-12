@@ -349,7 +349,7 @@ private enum Storage {
         case .local:
             return try DirectoryReader.read(URL(fileURLWithPath: path), showHidden: true).map {
                 RemoteItem($0.name, kind: $0.isSymbolicLink ? .link : $0.isDirectory ? .directory : .file,
-                           size: $0.size, modified: $0.modified, permissions: $0.ownerPermissions)
+                           size: $0.size, modified: $0.modified, permissions: $0.ownerPermissions, owner: $0.owner, group: $0.group)
             }
         case .remote(let client): return try client.list(path)
         }

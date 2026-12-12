@@ -76,19 +76,23 @@ struct FTPTransport: RemoteTransport {
             let kind: RemoteItem.Kind = if type == "dir" { .directory } else if type == "file" { .file }
                 else if type.contains("slink") { .link } else { .other }
             let date = facts["modify"].flatMap { formatter.date(from: String($0.prefix(14))) } ?? .distantPast
-            return RemoteItem(name, kind: kind, size: facts["size"].flatMap(Int64.init) ?? 0, modified: date)
+            return RemoteItem(name, kind: kind, size: facts["size"].flatMap(Int64.init) ?? 0, modified: date,
+                              owner: facts["unix.ownername"] ?? facts["unix.owner"],
+                              group: facts["unix.groupname"] ?? facts["unix.group"])
         }
     }
 
     static func unixListing(_ data: Data) throws -> [RemoteItem] {
         // Unix LIST carries no timezone and its date format varies. Use MLSD when available.
-        let expression = try NSRegularExpression(pattern: #"^([dlsbcp-][rwxStTs-]{9})[+@.]?\s+\d+\s+\S+\s+\S+\s+(\d+)\s+\S+\s+\S+\s+\S+ (.+)$"#)
+        let expression = try NSRegularExpression(pattern: #"^([dlsbcp-][rwxStTs-]{9})[+@.]?\s+\d+\s+(\S+)\s+(\S+)\s+(\d+)\s+\S+\s+\S+\s+\S+ (.+)$"#)
         return try lines(data).compactMap { line in
             if line.hasPrefix("total ") { return nil }
             guard let match = expression.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
                   let modeRange = Range(match.range(at: 1), in: line),
-                  let sizeRange = Range(match.range(at: 2), in: line),
-                  let nameRange = Range(match.range(at: 3), in: line) else { throw unreadableListing }
+                  let ownerRange = Range(match.range(at: 2), in: line),
+                  let groupRange = Range(match.range(at: 3), in: line),
+                  let sizeRange = Range(match.range(at: 4), in: line),
+                  let nameRange = Range(match.range(at: 5), in: line) else { throw unreadableListing }
             let mode = line[modeRange]
             let kind: RemoteItem.Kind = switch mode.first {
             case "d": .directory
@@ -100,7 +104,8 @@ struct FTPTransport: RemoteTransport {
             if kind == .link, let arrow = name.range(of: " -> ") { name = String(name[..<arrow.lowerBound]) }
             if name == "." || name == ".." { return nil }
             _ = try RemotePath.child("/", name)
-            return RemoteItem(name, kind: kind, size: Int64(line[sizeRange]) ?? 0, permissions: String(mode.prefix(4)))
+            return RemoteItem(name, kind: kind, size: Int64(line[sizeRange]) ?? 0, permissions: String(mode.prefix(4)),
+                              owner: String(line[ownerRange]), group: String(line[groupRange]))
         }
     }
 

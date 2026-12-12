@@ -94,20 +94,24 @@ public struct RemoteItem: Equatable, Sendable {
     public let size: Int64
     public let modified: Date
     public let permissions: String
+    public let owner: String?
+    public let group: String?
     let canTraverse: Bool
 
     init(_ name: String, kind: Kind, size: Int64 = 0, modified: Date = .distantPast,
-         permissions: String = "—", canTraverse: Bool = true) {
+         permissions: String = "—", owner: String? = nil, group: String? = nil, canTraverse: Bool = true) {
         self.name = name
         self.kind = kind
         self.size = size
         self.modified = modified
         self.permissions = permissions
+        self.owner = owner
+        self.group = group
         self.canTraverse = canTraverse
     }
 
     func withKind(_ kind: Kind, canTraverse: Bool) -> Self {
-        Self(name, kind: kind, size: size, modified: modified, permissions: permissions, canTraverse: canTraverse)
+        Self(name, kind: kind, size: size, modified: modified, permissions: permissions, owner: owner, group: group, canTraverse: canTraverse)
     }
 }
 

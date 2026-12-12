@@ -81,6 +81,32 @@ struct PanelFileDrop: DropDelegate {
     }
 }
 
+struct DraggableFileTile<Content: View>: View {
+    let url: URL
+    let folder: Bool
+    let model: CommanderModel
+    @ViewBuilder let content: () -> Content
+    @State private var targeted = false
+
+    var body: some View {
+        if folder {
+            dragSource
+                .onDrop(of: [UTType.fileURL], delegate: PanelFileDrop(model: model, destination: url, targeted: $targeted))
+                .overlay {
+                    if targeted {
+                        RoundedRectangle(cornerRadius: 8).strokeBorder(CommanderStyle.blue, lineWidth: 3).allowsHitTesting(false)
+                    }
+                }
+        } else { dragSource }
+    }
+
+    @ViewBuilder private var dragSource: some View {
+        if url.isFileURL {
+            content().onDrag { NSItemProvider(object: url as NSURL) }
+        } else { content() }
+    }
+}
+
 @MainActor extension CommanderModel {
     func loadFileDrop(_ providers: [NSItemProvider], to destination: URL) -> Bool {
         guard canReceiveFileDrop, !providers.isEmpty else { return false }

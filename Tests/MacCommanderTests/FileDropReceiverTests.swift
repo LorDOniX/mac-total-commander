@@ -120,10 +120,13 @@ struct NativeDropDestinationTests {
         let finderCompatible = drag.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
         #expect(finderCompatible?.map(\.path) == [file.path, otherFile.path])
         let receiver = FileDropScrollView()
-        receiver.validateFiles = { urls in
-            model.canReceiveFileDrop && (try? FileDropPlan(sources: urls, destination: target)) != nil
+        let nested = target.appendingPathComponent("podsložka", isDirectory: true)
+        try fm.createDirectory(at: nested, withIntermediateDirectories: false)
+        receiver.location = { _ in (nested, 1) }
+        receiver.validateFiles = { urls, destination in
+            model.canReceiveFileDrop && (try? FileDropPlan(sources: urls, destination: destination)) != nil
         }
-        receiver.receiveFiles = { urls in model.receiveFileDrop(urls, to: target) }
+        receiver.receiveFiles = { urls, destination in model.receiveFileDrop(urls, to: destination) }
         #expect(receiver.draggingEntered(drag) == .copy)
         #expect(receiver.prepareForDragOperation(drag))
         #expect(receiver.performDragOperation(drag))
@@ -132,8 +135,9 @@ struct NativeDropDestinationTests {
         while model.busy && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
         #expect(!model.busy)
         #expect(model.alertMessage == nil)
-        #expect(try Data(contentsOf: file) == Data(contentsOf: target.appendingPathComponent("file.txt")))
-        #expect(try Data(contentsOf: otherFile) == Data(contentsOf: target.appendingPathComponent(otherFile.lastPathComponent)))
+        #expect(try Data(contentsOf: file) == Data(contentsOf: nested.appendingPathComponent("file.txt")))
+        #expect(try Data(contentsOf: otherFile) == Data(contentsOf: nested.appendingPathComponent(otherFile.lastPathComponent)))
+        #expect(!FileOperations.exists(target.appendingPathComponent(file.lastPathComponent)))
         drag.draggingSourceOperationMask = .move
         #expect(receiver.draggingEntered(drag).isEmpty)
         #expect(!receiver.prepareForDragOperation(drag))

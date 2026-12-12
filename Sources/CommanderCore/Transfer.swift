@@ -169,6 +169,7 @@ extension FileOperations {
     public static func transfer(
         _ sources: [URL], to directory: URL, kind: TransferKind,
         collision: TransferCollision, verifyCopy: Bool = false, cancellation: TransferCancellation = TransferCancellation(),
+        expectedDestination: FolderMergePlan.Destination? = nil,
         beforeItem: @Sendable (Int, URL) throws -> Void,
         progress: @escaping @Sendable (TransferProgress) -> Void = { _ in }
     ) -> OperationReport {
@@ -179,6 +180,16 @@ extension FileOperations {
         }
         guard let destination = destinationIdentity(), destination.isDirectory else {
             report.failures.append("Cílová složka není dostupná: \(directory.path)")
+            report.interrupted = true
+            return report
+        }
+        do {
+            if let expectedDestination {
+                guard expectedDestination.url.path == directory.path else { throw TransferDestinationChanged() }
+                try expectedDestination.validate()
+            }
+        } catch {
+            report.failures.append("Cílová složka slučování se změnila: \(directory.path)")
             report.interrupted = true
             return report
         }

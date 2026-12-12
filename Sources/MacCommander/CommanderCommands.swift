@@ -37,7 +37,10 @@ struct CommanderCommands: Commands {
         }
         CommandGroup(replacing: .help) {
             Button("Mac Commander keyboard shortcuts") {
-                model.alertMessage = "F2 přejmenování · F3 náhled · F4 editor · F5 kopírování · F6 přesun · F7 složka · F8 Koš · F9 obnova\n\nMezerník označí/odznačí položku, Tab přepne panel, Enter otevře položku, Backspace nebo řádek .. přejde výše.\n\nCmd+L upraví cestu, Cmd+F filtruje, Cmd+Shift+F hledá v podsložkách. Cmd+T přidá tab, Ctrl+Tab přepne tab, Cmd+U prohodí panely.\n\nNa Macu může být potřeba Fn pro klávesy F1–F12."
+                let keys = FileCommand.allCases.compactMap { command in
+                    model.preferences.keyLabel(for: command).map { "\($0) \(command.title)" }
+                }.joined(separator: " · ")
+                model.alertMessage = keys + "\n\nMezerník označí/odznačí položku, Tab přepne panel, Enter ji otevře, Backspace přejde výše.\n\nZkratky F1–F12 lze upravit ve View → Customize command bar…."
             }
         }
     }
@@ -80,13 +83,13 @@ struct CommanderCommands: Commands {
         PlannedMenuItem("Change date…")
         Divider()
         Menu("File operations") {
-            Button("Preview · F3") { model.preview() }.disabled(model.selected.isEmpty)
-            Button("Edit · F4") { model.edit() }.disabled(!model.selected.contains { !$0.isDirectory })
-            Button("Rename… · F2") { model.rename() }.keyboardShortcut("r").disabled(model.busy || model.selected.count != 1)
-            Button("Copy… · F5") { model.transfer(.copy) }.disabled(!model.canTransferSelection || model.selected.isEmpty)
-            Button("Move… · F6") { model.transfer(.move) }.disabled(!model.canTransferSelection || model.selected.isEmpty)
-            Button("Move to Trash… · F8") { model.trash() }.keyboardShortcut(.delete).disabled(model.busy || model.selected.isEmpty)
-            Button("Refresh · F9") { model.refreshAll() }.keyboardShortcut("r", modifiers: [.command, .shift])
+            Button(model.preferences.menuLabel("Preview", for: .preview)) { model.preview() }.disabled(model.selected.isEmpty)
+            Button(model.preferences.menuLabel("Edit", for: .edit)) { model.edit() }.disabled(!model.selected.contains { !$0.isDirectory })
+            Button(model.preferences.menuLabel("Rename…", for: .rename)) { model.rename() }.keyboardShortcut("r").disabled(model.busy || model.selected.count != 1)
+            Button(model.preferences.menuLabel("Copy…", for: .copy)) { model.transfer(.copy) }.disabled(!model.canTransferSelection || model.selected.isEmpty)
+            Button(model.preferences.menuLabel("Move…", for: .move)) { model.transfer(.move) }.disabled(!model.canTransferSelection || model.selected.isEmpty)
+            Button(model.preferences.menuLabel("Move to Trash…", for: .trash)) { model.trash() }.keyboardShortcut(.delete).disabled(model.busy || model.selected.isEmpty)
+            Button(model.preferences.menuLabel("Refresh", for: .refresh)) { model.refreshAll() }.keyboardShortcut("r", modifiers: [.command, .shift])
         }
         Menu("Transfer queue") {
             Button("Open transfer manager") { openWindow(id: "transfer-queue") }
@@ -103,7 +106,7 @@ struct CommanderCommands: Commands {
             Button("Clear transfer results") { model.transferHistory = [] }.disabled(model.transferHistory.isEmpty)
         }
         Button("Close tab") { model.closeActiveTab() }.keyboardShortcut("w")
-        Button("Close window") { model.closeMainWindow() }.keyboardShortcut(KeyEquivalent("\u{F70D}"), modifiers: []).disabled(model.busy)
+        Button(model.preferences.menuLabel("Close window", for: .close)) { model.closeMainWindow() }.disabled(model.busy)
     }
 
     @ViewBuilder private var markItems: some View {
@@ -122,6 +125,7 @@ struct CommanderCommands: Commands {
         Button("Paste file(s)") { model.pasteFiles() }.keyboardShortcut("v").disabled(!model.canAddTransfer)
         Divider()
         Button("Compare folders") { model.compareFolders() }.disabled(!model.canCompareFolders)
+        Button("Merge folders…") { model.mergeFolders() }.disabled(!model.canMergeFolders)
     }
 
     @ViewBuilder private var viewItems: some View {
@@ -146,15 +150,18 @@ struct CommanderCommands: Commands {
         sortItem("Sort by Size", .size, "\u{F708}")
         sortItem("Sort by Date", .modified, "\u{F709}")
         sortItem("Sort by Permissions", .permissions, "\u{F70A}")
-        PlannedMenuItem("Sort by Owner")
-        PlannedMenuItem("Sort by Group")
+        sortItem("Sort by Owner", .owner, "\u{F70B}")
+        sortItem("Sort by Group", .group, "\u{F70C}")
         Button("Reverse order") { model.tab.ascending.toggle() }
         Divider()
         Menu("Show/Hide columns") {
             Toggle("Name", isOn: .constant(true)).disabled(true)
             columnItem("Size", "size")
+            Toggle("Folder size", isOn: $model.preferences.showFolderSizes)
             columnItem("Date", "modified")
             columnItem("Permissions", "permissions")
+            Toggle("Owner", isOn: $model.preferences.showOwnerColumn)
+            Toggle("Group", isOn: $model.preferences.showGroupColumn)
         }
         Toggle("Auto-size columns", isOn: $model.preferences.autoSizeColumns)
         Button("Calculate size…") { model.calculateSize() }
@@ -163,7 +170,7 @@ struct CommanderCommands: Commands {
         Button(model.preferences.showToolbar ? "Hide toolbar" : "Show toolbar") { model.preferences.showToolbar.toggle() }
         Button(model.preferences.showStatusBar ? "Hide status bar" : "Show status bar") { model.preferences.showStatusBar.toggle() }
         Button(model.preferences.showCommandBar ? "Hide command bar" : "Show command bar") { model.preferences.showCommandBar.toggle() }
-        PlannedMenuItem("Customize command bar…")
+        Button("Customize command bar…") { model.showCommandBarEditor = true }
     }
 
     private func sortItem(_ title: String, _ field: SortField, _ key: Character) -> some View {

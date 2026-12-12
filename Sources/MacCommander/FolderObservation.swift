@@ -127,7 +127,9 @@ extension CommanderModel {
     }
     var visibleFolderIDs: [UUID] { visibleFolders.map(\.id) }
     var observedDirectories: [URL] { visibleFolders.filter { $0.remote == nil }.map(\.directory) }
-    var observedRecursiveDirectories: [URL] { visibleFolders.filter(\.recursiveFiles).map(\.directory) }
+    var observedRecursiveDirectories: [URL] {
+        visibleFolders.filter { $0.remote == nil && ($0.recursiveFiles || (preferences.showFolderSizes && !$0.iconView)) }.map(\.directory)
+    }
 
     func observeFolders() {
         if folderObservation == nil { folderObservation = FolderObservation(model: self) }

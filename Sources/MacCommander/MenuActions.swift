@@ -159,7 +159,8 @@ enum ParentTarget { case current, other, both }
     func showProperties() {
         guard selected.count == 1, let item = selected.first else { return }
         if let remote = tab.remote {
-            alertMessage = [item.name, remote.profile.host + item.url.path, DisplayFormat.size(item.size, exact: true)].joined(separator: "\n")
+            alertMessage = [item.name, remote.profile.host + item.url.path, DisplayFormat.size(item.size, exact: true),
+                            "Vlastník: \(item.owner ?? "—")", "Skupina: \(item.group ?? "—")"].joined(separator: "\n")
             return
         }
         do {

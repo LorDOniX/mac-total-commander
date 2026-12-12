@@ -302,3 +302,10 @@ Ověřeno na macOS 27.2. Prošlo všech 101 automatických testů a kontrola pod
 - **Archivy.** Testy balení a rozbalení ZIP, 7z, TAR, TAR.GZ, TAR.BZ2 a TAR.XZ obsahují názvy s diakritikou. Testy ověřují také zachování existujícího cíle a úklid při odmítnutí odkazu. V aplikaci byl 7z vytvořen v druhém panelu a rozbalen zpět se stejným obsahem. Rozbalený vzorek RAR5 odpovídá očekávanému CRC32. [Vzorek libarchive](https://github.com/libarchive/libarchive/blob/v3.7.4/libarchive/test/test_read_format_rar5.c)
 - **Strom složek.** Test ověřuje skryté složky a vynechání odkazů. V aplikaci Cmd+J otevřelo strom, rozbalení odhalilo podsložku a výběr zobrazil její obsah v panelu. Strom nad vzdáleným serverem nebyl ručně ověřen.
 - **Terminál.** V aplikaci Cmd+Option+T otevřelo relaci v testovací podsložce. Příkaz `pwd` zobrazil správnou cestu. Skrytí a opětovné otevření zachovalo relaci a `exit` zpřístupnil nové spuštění.
+## Každodenní práce — 12. prosince 2026
+
+- **Sloučení.** V sestavené aplikaci náhled zobrazil novou položku i kolizi uvnitř společné větve. Po volbě Ponechat obě zůstala původní verze v cíli a nová přibyla s číslem v názvu. Automatické testy ověřily zachování položek existujících jen v cíli, odmítnutí nahrazené cílové složky a pozastavení zbytku fronty po zastavení slučování.
+- **Ovládání.** Editor přidal tlačítko Velikost a přemapoval Náhled na F1. Klávesa otevřela náhled vybraného souboru. Kontrola stromu přístupnosti pokryla popisy ovládacích prvků. Průchod se zapnutým VoiceOverem zůstává otevřený.
+- **Velikosti a seznam.** Sloupec Velikost složky se po zápisu 16 bajtů do potomka změnil z 32 na 48 bajtů. V adresáři s 50 000 soubory fungoval výběr šipkou i zobrazení posledního řádku klávesou End.
+- **Přetažení.** Integrační test ověřil předání souborových URL a kopii do vybrané podsložky. Automatizace myši v aplikaci nepotvrdila puštění ikony až do cíle.
+- **Prostředí.** Na testovacím Macu nebyl připojený fyzický externí disk ani svazek SMB, NFS či WebDAV. Prošlo všech 105 automatických testů na macOS 27.2.1.

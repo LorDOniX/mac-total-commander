@@ -9,8 +9,10 @@ struct QueuedTransfer: Identifiable, Codable, Sendable {
     let kind: TransferKind
     let collision: TransferCollision
     let verifyCopy: Bool
+    var mergeDestination: FolderMergePlan.Destination?
     var title: String {
         guard kind == .copy else { return "Přesun" }
+        if mergeDestination != nil { return "Slučování složek" }
         return verifyCopy ? "Kopírování s ověřením" : "Kopírování"
     }
     var sourceTitle: String {
@@ -56,6 +58,17 @@ typealias TransferExecutor = @Sendable (
         let job = QueuedTransfer(id: UUID(), sources: sources, destination: destination, kind: kind, collision: collision, verifyCopy: verifyCopy)
         guard saveWaitingTransfers(transferQueue + [job]) else { return }
         if busy || transferQueuePaused { message = "Zařazeno do fronty: \(job.title) · \(sources.count) položek → \(destination.path)" }
+        runNextTransfer()
+    }
+
+    func enqueueMerge(_ plan: FolderMergePlan, collision: TransferCollision) {
+        guard canAddTransfer, !plan.batches.isEmpty else { return }
+        let jobs = plan.batches.map { batch in
+            QueuedTransfer(id: UUID(), sources: batch.sources, destination: batch.destination.url, kind: .copy,
+                           collision: collision, verifyCopy: false, mergeDestination: batch.destination)
+        }
+        guard saveWaitingTransfers(transferQueue + jobs) else { return }
+        message = "Slučování složek: zařazeno \(jobs.count) dávek"
         runNextTransfer()
     }
 
@@ -119,6 +132,10 @@ typealias TransferExecutor = @Sendable (
             let finished = FinishedTransfer(job: job, report: report)
             rememberTransfer(finished)
             message = finished.summary
+            // A merge preview can enqueue several directory branches at once.
+            if report.cancelled, job.mergeDestination != nil, !transferQueue.isEmpty {
+                transferQueuePaused = true
+            }
             if !report.failures.isEmpty && !terminateAfterTransfer {
                 transferQueuePaused = true
                 alertMessage = finished.detail + "\n\nDalší dávky jsou pozastavené. Po kontrole pokračujte tlačítkem Spustit frontu."
@@ -141,11 +158,11 @@ typealias TransferExecutor = @Sendable (
         var waiting = transferQueue
         if keepRemaining && !sources.isEmpty {
             waiting.insert(QueuedTransfer(id: UUID(), sources: sources, destination: job.destination, kind: job.kind,
-                                          collision: job.collision, verifyCopy: job.verifyCopy), at: 0)
+                                          collision: job.collision, verifyCopy: job.verifyCopy, mergeDestination: job.mergeDestination), at: 0)
         }
         if retryCurrent, let source = recovery.currentSource {
             waiting.insert(QueuedTransfer(id: UUID(), sources: [source], destination: job.destination, kind: job.kind,
-                                          collision: .ask, verifyCopy: job.verifyCopy), at: 0)
+                                          collision: .ask, verifyCopy: job.verifyCopy, mergeDestination: job.mergeDestination), at: 0)
         }
         guard saveWaitingTransfers(waiting, resolvingRecovery: true) else { return }
         transferRecovery = nil

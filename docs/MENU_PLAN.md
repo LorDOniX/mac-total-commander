@@ -9,12 +9,12 @@ Nabídky **File, Mark, View, Go, Bookmarks** přebírají členění a názvy z 
 | Nabídka | Implementováno |
 | --- | --- |
 | File | Nový tab/soubor/složka, otevření v aplikaci, otevření nativně přes macOS, výběr aplikace, nový tab/druhý panel/oba panely, Finder, hledání, terminál, balení a rozbalení archivů, hromadné přejmenování s náhledem, vlastnosti vybrané položky, kontrolní součty SHA-256/SHA-512 s průběhem a zastavením, původní operace F2–F9, zavření okna F10. |
-| Mark | Označit/odznačit mezerníkem, masky `*` a `?` a více masek přes `;`, označit vše, odznačit vše, podle přípony a inverze. Kopírování souborů, názvů, názvů bez přípony a celých cest. Vložení souborů do aktivní složky se stejným průběhem a zastavením jako F5. U každé kolize lze přeskočit položku, ponechat obě nebo potvrdit nahrazení běžného souboru. |
-| View | Strom složek, Prohození a sjednocení panelů, složky první, skryté soubory a nadřazený řádek, jeden/dva panely, seznam/ikony, plochý výpis souborů včetně podsložek, řazení podle přípony/názvu/velikosti/data/práv vlastníka, obrácení pořadí, volitelné sloupce a automatická šířka, výpočet velikosti výběru/aktuální složky s průběhem a zastavením, skrytí horní/stavové/příkazové lišty. |
+| Mark | Označit/odznačit mezerníkem, masky `*` a `?` a více masek přes `;`, označit vše, odznačit vše, podle přípony a inverze, náhled a sloučení místních složek. Kopírování souborů, názvů, názvů bez přípony a celých cest. Vložení souborů do aktivní složky se stejným průběhem a zastavením jako F5. U každé kolize lze přeskočit položku, ponechat obě nebo potvrdit nahrazení běžného souboru. |
+| View | Strom složek, Prohození a sjednocení panelů, složky první, skryté soubory a nadřazený řádek, jeden/dva panely, seznam/ikony, plochý výpis souborů včetně podsložek, řazení podle přípony, názvu, velikosti, data, práv, vlastníka a skupiny, obrácení pořadí, volitelné sloupce a automatická šířka, výpočet velikosti výběru/aktuální složky s průběhem a zastavením, skrytí horní/stavové/příkazové lišty a přizpůsobení příkazů včetně kláves F1–F12. |
 | Go | Historie zpět/vpřed, nadřazená složka v aktivním/druhém/obou panelech, kořen, domov, upravení cesty, připojení a odpojení SFTP/FTP/FTPS, rychlé seznamy historie/tabů/záložek a aktuálně připojené viditelné svazky. Názvy disků jsou načtené ze systému, nikoliv pevně opsané z obrázku. |
 | Bookmarks | Přidání existující složky zadáním cesty, editor s přidáním více složek, odebráním a změnou pořadí, otevření vybrané záložky a přímé položky uložených cest, profily serverů a hesla v Klíčence. Explore otevře tentýž přehled. |
 
-Maska se porovnává bez ohledu na velikost písmen a respektuje složené/rozložené české znaky. `*.*` znamená všechny názvy včetně souborů bez přípony. Označování pracuje s právě viditelnými položkami; také odpovídající složky lze označit. `..` nikdy nepatří do souborových operací. Práva jsou zatím pouze zobrazovaná oprávnění vlastníka, nikoliv kompletní POSIX režim nebo ACL.
+Maska se porovnává bez ohledu na velikost písmen a respektuje složené/rozložené české znaky. `*.*` znamená všechny názvy včetně souborů bez přípony. Označování pracuje s právě viditelnými položkami; také odpovídající složky lze označit. `..` nikdy nepatří do souborových operací. Sloupec Práva ukazuje oprávnění vlastníka. Sloupce Vlastník a Skupina lze přidat přes View → Show/Hide columns. U místních položek zobrazují jména účtů nebo jejich číselné identifikátory. SFTP používá UID a GID serveru. FTP a FTPS zobrazují hodnoty dostupné ve výpisu. Pomlčka označuje chybějící údaj, který se při řazení odsune na konec příslušné skupiny souborů nebo složek.
 
 Kopírování a vložení v textových polích zůstává textové. V seznamu se do schránky zapisují systémové souborové URL, takže lze soubory vložit také ve Finderu. Při vložení z Finderu aplikace soubory kopíruje; přesun přes schránku zatím není podporovaný.
 
@@ -38,7 +38,7 @@ Předlohy mají některé zkratky obsazené jinak než dosavadní aplikace. Zach
 | Kořen | Shift+Delete |
 | Přidat záložku / přehled záložek | Cmd+B / Cmd+Shift+B |
 | Spočítat velikost výběru / aktuální složky | Cmd+Shift+I |
-| Řadit: přípona, název, velikost, datum, práva | Cmd+F3 až Cmd+F7 |
+| Řadit podle přípony, názvu, velikosti, data, práv, vlastníka a skupiny | Cmd+F3 až Cmd+F9 |
 | Zavřít okno | F10 |
 
 ## Neaktivní položky a další práce
@@ -52,8 +52,6 @@ Odhady níže jsou relativní pracnost, ne časový závazek. Každá položka j
 | File / Split… a Combine… | Části velkých souborů, průběh, kontrola integrity a chybějících částí, úklid po přerušení. | Střední až vysoká |
 | File / Change permissions… | POSIX režimy a ACL, symlinky, rekurze, náhled zásahů, oprávnění a částečné chyby. | Vysoká |
 | File / Change date… | Vytvoření/změna/přístup, časová pásma, dávky a explicitní náhled výsledku. | Střední |
-| View / Sort by Owner a Group | Načítání a kešování identit, chování na síťových svazcích a úplné sloupce. | Střední |
-| View / Customize command bar… | Registr akcí, editor pořadí, zkratky a ukládání konfigurace. | Střední |
 | Go / Android | MTP nebo jiný přenosový backend, zařízení, autorizace a přenosy. | Vysoká |
 | Go / Bonjour services | Objevování služeb v lokální síti a návazné protokoly/připojení. | Střední až vysoká |
 

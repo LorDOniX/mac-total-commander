@@ -142,7 +142,11 @@ struct FolderContents<TabBar: View>: View {
                 if tab.loading && tab.entries.isEmpty {
                     ProgressView("Načítání složky…").font(.caption).allowsHitTesting(false)
                 } else if tab.visibleEntries.isEmpty {
-                    ContentUnavailableView(tab.query.isEmpty ? "Prázdná složka" : "Žádná shoda", systemImage: tab.query.isEmpty ? "folder" : "magnifyingglass", description: Text(tab.query.isEmpty ? "F7 vytvoří novou složku." : "Zkuste jiný název nebo hledání v podsložkách."))
+                    let description = tab.query.isEmpty
+                        ? model.preferences.keyLabel(for: .folder).map { "\($0) vytvoří novou složku." } ?? "Novou složku vytvoříte v nabídce File."
+                        : "Zkuste jiný název nebo hledání v podsložkách."
+                    ContentUnavailableView(tab.query.isEmpty ? "Prázdná složka" : "Žádná shoda",
+                                           systemImage: tab.query.isEmpty ? "folder" : "magnifyingglass", description: Text(description))
                         .allowsHitTesting(false)
                 }
             }
@@ -243,7 +247,7 @@ struct FolderContents<TabBar: View>: View {
                 .background(Color.white)
                 .onDrop(of: [UTType.fileURL], delegate: PanelFileDrop(model: model, destination: tab.directory, targeted: $fileDropTargeted))
                 .overlay { if fileDropTargeted { Rectangle().strokeBorder(CommanderStyle.blue, lineWidth: 3).allowsHitTesting(false) } }
-                .help("Přetažení kopíruje do otevřené složky. Celý výběr lze přetahovat ze seznamu; pro přesun použijte F6.")
+                .help("Přetažení kopíruje do zvýrazněné složky.")
                 .focusable().focused($filesFocused)
                 .onChange(of: tab.iconView, initial: true) { _, iconView in
                     if iconView && isActive { filesFocused = true }
@@ -297,7 +301,7 @@ struct FolderContents<TabBar: View>: View {
 
     private func fileTile(_ item: FileEntry) -> some View {
         let selected = tab.selection.contains(item.url)
-        return tileLabel(item.name, selected: selected) { FileThumbnail(item: item) }
+        let tile = tileLabel(item.name, selected: selected) { FileThumbnail(item: item) }
             .onTapGesture(count: 2) { activate(); model.open(item, in: tab) }
             .onTapGesture { activate(); filesFocused = true; selectGrid(item.url) }
             .highPriorityGesture(TapGesture().modifiers(.command).onEnded {
@@ -314,6 +318,7 @@ struct FolderContents<TabBar: View>: View {
             .accessibilityAction { activate(); filesFocused = true; selectGrid(item.url) }
             .accessibilityAction(named: "Přidat nebo odebrat z výběru") { activate(); selectGrid(item.url, modifiers: .command) }
             .accessibilityAction(named: "Otevřít") { activate(); model.open(item, in: tab) }
+        return DraggableFileTile(url: item.url, folder: item.isDirectory && !item.isSymbolicLink, model: model) { tile }
     }
 
     private func tileLabel<Icon: View>(_ title: String, selected: Bool, @ViewBuilder icon: () -> Icon) -> some View {
@@ -337,19 +342,19 @@ struct FolderContents<TabBar: View>: View {
             Button("Spočítat velikost…") { activate(); model.calculateSize(Array(urls)) }.disabled(model.busy)
             Button("Kontrolní součty…") { prepare(urls); model.calculateChecksum() }
                 .disabled(model.busy || tab.remote != nil || !tab.entries.filter { urls.contains($0.url) }.allSatisfy { !$0.isDirectory && !$0.isSymbolicLink })
-            Button("Náhled · F3") { prepare(urls); model.preview() }
-            Button("Upravit · F4") { prepare(urls); model.edit() }
+            Button(model.preferences.menuLabel("Náhled", for: .preview)) { prepare(urls); model.preview() }
+            Button(model.preferences.menuLabel("Upravit", for: .edit)) { prepare(urls); model.edit() }
             Divider()
-            Button("Kopírovat… · F5") { prepare(urls); model.transfer(.copy) }.disabled(!model.canTransferSelection)
-            Button("Přesunout… · F6") { prepare(urls); model.transfer(.move) }.disabled(!model.canTransferSelection)
+            Button(model.preferences.menuLabel("Kopírovat…", for: .copy)) { prepare(urls); model.transfer(.copy) }.disabled(!model.canTransferSelection)
+            Button(model.preferences.menuLabel("Přesunout…", for: .move)) { prepare(urls); model.transfer(.move) }.disabled(!model.canTransferSelection)
             Button("Přejmenovat…") { prepare(urls); model.rename() }.disabled(urls.count != 1 || model.busy)
             Button("Hromadně přejmenovat…") { prepare(urls); model.showBatchRename() }.disabled(model.busy || tab.remote != nil)
-            Button(tab.remote == nil ? "Do Koše… · F8" : "Smazat ze serveru… · F8") { prepare(urls); model.trash() }.disabled(model.busy)
+            Button(tab.remote == nil ? model.preferences.menuLabel("Do Koše…", for: .trash) : model.preferences.menuLabel("Smazat ze serveru…", for: .trash)) { prepare(urls); model.trash() }.disabled(model.busy)
             Divider()
             Button("Kopírovat cesty") { prepare(urls); model.copyPaths() }
             Button("Ukázat ve Finderu") { NSWorkspace.shared.activateFileViewerSelecting(Array(urls)) }.disabled(tab.remote != nil)
         }
-        Button("Nová složka… · F7") { activate(); model.newItem(directory: true) }.disabled(model.busy)
+        Button(model.preferences.menuLabel("Nová složka…", for: .folder)) { activate(); model.newItem(directory: true) }.disabled(model.busy)
         Button("Nový soubor…") { activate(); model.newItem(directory: false) }.disabled(model.busy)
         Button("Vybrat vše") { activate(); model.markAll() }
         Button("Invertovat výběr") { activate(); model.invertSelection() }
@@ -407,12 +412,29 @@ struct FileIcon: View {
         Group {
             if item.isDirectory {
                 Image(systemName: "folder.fill").resizable().scaledToFit().foregroundStyle(CommanderStyle.folder)
-            } else if item.url.isFileURL {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path)).resizable().interpolation(.high).scaledToFit()
             } else {
-                let type = UTType(filenameExtension: item.fileExtension) ?? .data
-                Image(nsImage: NSWorkspace.shared.icon(for: type)).resizable().scaledToFit()
+                Image(nsImage: FileIcons.image(for: item)).resizable().interpolation(.high).scaledToFit()
             }
         }.frame(width: size, height: size)
+    }
+}
+
+@MainActor enum FileIcons {
+    static let folder = NSImage(systemSymbolName: "folder.fill", accessibilityDescription: "Složka")
+    private static let cache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 1024
+        return cache
+    }()
+
+    static func image(for item: FileEntry) -> NSImage {
+        let key = (item.url.isFileURL
+            ? "\(item.url.absoluteString)|\(item.modified.timeIntervalSinceReferenceDate)|\(item.size)"
+            : "type:\(item.fileExtension)") as NSString
+        if let image = cache.object(forKey: key) { return image }
+        let image = item.url.isFileURL ? NSWorkspace.shared.icon(forFile: item.url.path)
+            : NSWorkspace.shared.icon(for: UTType(filenameExtension: item.fileExtension) ?? .data)
+        cache.setObject(image, forKey: key)
+        return image
     }
 }

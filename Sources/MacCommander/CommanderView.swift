@@ -91,6 +91,8 @@ struct CommanderView: View {
         .sheet(item: $model.checksumRequest) { request in ChecksumView(urls: request.urls) }
         .sheet(item: $model.manifestRequest) { request in ManifestView(url: request.url) }
         .sheet(item: $model.comparisonRequest) { request in FolderComparisonView(model: model, request: request) }
+        .sheet(item: $model.mergeRequest) { request in FolderMergeView(model: model, request: request) }
+        .sheet(isPresented: $model.showCommandBarEditor) { CommandBarEditor(preferences: model.preferences) }
         .sheet(item: $model.batchRenameRequest) { request in BatchRenameView(model: model, request: request) }
         .sheet(isPresented: $model.showServers) { ServerConnectionsView(model: model, target: model.tab) }
         .sheet(isPresented: $model.showRemoteEdits) { RemoteEditsView(model: model) }
@@ -117,11 +119,11 @@ struct CommanderView: View {
                 }.menuStyle(.borderlessButton).fixedSize().help("Oblíbené složky · ⌘D přidat/odebrat").accessibilityLabel("Oblíbené složky")
             }
             CommanderToolGroup {
-                tool("folder.badge.plus", "Nová složka · F7", color: CommanderStyle.folder, disabled: model.busy) { model.newItem(directory: true) }
+                tool("folder.badge.plus", model.preferences.menuLabel("Nová složka", for: .folder), color: CommanderStyle.folder, disabled: model.busy) { model.newItem(directory: true) }
                 tool("doc.badge.plus", "Nový soubor · ⌘N", disabled: model.busy) { model.newItem(directory: false) }
             }
             CommanderToolGroup {
-                tool("arrow.clockwise", "Obnovit · F9", color: CommanderStyle.green) { model.refreshAll() }
+                tool("arrow.clockwise", model.preferences.menuLabel("Obnovit", for: .refresh), color: CommanderStyle.green) { model.refreshAll() }
                 tool("arrow.left.arrow.right", "Prohodit panely · ⌘U", color: CommanderStyle.green) { model.swapPanels() }
             }
             CommanderToolGroup {
@@ -141,7 +143,7 @@ struct CommanderView: View {
                 CommanderToolButton(icon: "sidebar.left", help: "Strom složek · ⌘J", selected: model.tab.folderTreeVisible) { model.tab.folderTreeVisible.toggle() }
             }
             CommanderToolGroup {
-                tool("pencil", "Přejmenovat · F2", color: CommanderStyle.folder, disabled: model.busy || model.selected.count != 1) { model.rename() }
+                tool("pencil", model.preferences.menuLabel("Přejmenovat", for: .rename), color: CommanderStyle.folder, disabled: model.busy || model.selected.count != 1) { model.rename() }
                 tool("list.number", "Hromadně přejmenovat · ⌥F6", color: CommanderStyle.folder,
                      disabled: model.busy || model.tab.remote != nil || model.selected.isEmpty) { model.showBatchRename() }
                 tool("doc.on.clipboard", "Kopírovat vybrané cesty · ⌘⇧C", disabled: model.selected.isEmpty) { model.copyPaths() }
@@ -198,23 +200,21 @@ struct CommanderView: View {
 
     private var actionBar: some View {
         HStack(spacing: 7) {
-            action("F2", "Přejmenovat", "pencil", enabled: !model.busy && model.selected.count == 1, perform: model.rename)
-            action("F3", "Náhled", "eye", enabled: !model.busy && !model.selected.isEmpty, perform: model.preview)
-            action("F4", "Upravit", "square.and.pencil", enabled: !model.busy && !model.selected.isEmpty, perform: model.edit)
-            action("F5", "Kopírovat", "doc.on.doc", enabled: model.canTransferSelection && !model.selected.isEmpty) { model.transfer(.copy) }
-            action("F6", "Přesunout", "arrow.right.square", enabled: model.canTransferSelection && !model.selected.isEmpty) { model.transfer(.move) }
-            action("F7", "Složka", "folder.badge.plus", enabled: !model.busy) { model.newItem(directory: true) }
-            action("F8", model.tab.remote == nil ? "Do Koše" : "Smazat", "trash", enabled: !model.busy && !model.selected.isEmpty, perform: model.trash)
-            action("F9", "Obnovit", "arrow.clockwise", enabled: !model.busy, perform: model.refreshAll)
+            ForEach(model.preferences.barCommands) { command in
+                let title = command == .trash && model.tab.remote != nil ? "Smazat" : command.title
+                let key = model.preferences.keyLabel(for: command)
+                action(title + (key.map { " [\($0)]" } ?? ""), command.icon, destructive: command == .trash,
+                       enabled: command.enabled(in: model)) { command.perform(in: model) }
+            }
         }
         .padding(.horizontal, 8).padding(.bottom, 7)
     }
 
-    private func action(_ key: String, _ title: String, _ icon: String, enabled: Bool = true, perform: @escaping () -> Void) -> some View {
+    private func action(_ title: String, _ icon: String, destructive: Bool, enabled: Bool, perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
             HStack(spacing: 7) {
-                Image(systemName: icon).foregroundStyle(key == "F8" ? Color.red.opacity(0.7) : CommanderStyle.blue)
-                Text("\(title) [\(key)]").font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85)
+                Image(systemName: icon).foregroundStyle(destructive ? Color.red.opacity(0.7) : CommanderStyle.blue)
+                Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85)
             }.opacity(enabled ? 1 : 0.4)
         }.buttonStyle(CommanderActionStyle()).disabled(!enabled)
     }
@@ -246,23 +246,19 @@ struct CommanderView: View {
         // Let standard focus navigation and button activation reach the transfer controls.
         if (model.transferConflict != nil || model.transferRecovery != nil),
            [48, 36, 76, 49].contains(event.keyCode) { return false }
-        if model.busy && ![96, 97, 48, 36, 76, 51, 49].contains(event.keyCode) { return false }
+        if let key = FileCommand.functionKey(for: event.keyCode),
+           let command = FileCommand.allCases.first(where: { model.preferences.functionKey(for: $0) == key }) {
+            command.perform(in: model)
+            return true
+        }
+        if model.busy && ![48, 36, 76, 51, 49].contains(event.keyCode) { return false }
         switch event.keyCode {
-        case 120: model.rename()
-        case 99: model.preview()
-        case 118: model.edit()
-        case 96: model.transfer(.copy)
-        case 97: model.transfer(.move)
-        case 98: model.newItem(directory: true)
-        case 100: model.trash()
-        case 101: model.refreshAll()
         case 48: model.switchPanel()
         case 36, 76:
             if model.tab.parentSelected && model.preferences.showParent { model.tab.navigate(model.tab.parentDirectory, showHidden: model.preferences.showHidden) }
             else if !model.busy || model.selected.first?.isDirectory == true { model.openSelected() }
         case 51: model.tab.navigate(model.tab.parentDirectory, showHidden: model.preferences.showHidden)
         case 49: model.toggleMark()
-        case 109: model.closeMainWindow()
         default: return false
         }
         return true

@@ -153,6 +153,28 @@ struct TransferQueueTests {
         #expect(FileOperations.exists(target.appendingPathComponent("second.txt")))
     }
 
+    @Test func cancellingMergeHoldsItsWaitingBranches() async throws {
+        let (root, source, target, model) = try fixture()
+        let gate = TransferGate()
+        defer { gate.release(); try? FileManager.default.removeItem(at: root) }
+        model.transferExecutor = { gate.execute($0, $1, $3) }
+        for folder in [source, target] {
+            try FileManager.default.createDirectory(at: folder.appendingPathComponent("nested"), withIntermediateDirectories: false)
+        }
+        let path = "nested/copied.txt"
+        try Data().write(to: source.appendingPathComponent(path))
+        model.enqueueMerge(try FolderMergePlan.read(source: source, target: target), collision: .skip)
+        #expect(await waitFor { gate.started.count == 1 })
+        model.cancelTransfer()
+        #expect(await waitFor { !model.busy })
+        #expect(model.transferQueuePaused)
+        #expect(model.transferQueue.count == 1)
+        #expect(!FileOperations.exists(target.appendingPathComponent(path)))
+        model.resumeTransfers()
+        #expect(await waitFor { !model.busy && model.transferQueue.isEmpty })
+        #expect(FileOperations.exists(target.appendingPathComponent(path)))
+    }
+
     @Test func unrelatedBusyOperationDoesNotAcceptTransfers() throws {
         let (root, source, target, model) = try fixture()
         defer { try? FileManager.default.removeItem(at: root) }

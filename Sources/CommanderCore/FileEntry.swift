@@ -9,6 +9,8 @@ public struct FileEntry: Identifiable, Hashable, Sendable {
     public let size: Int64
     public let modified: Date
     public let ownerPermissions: String
+    public let owner: String?
+    public let group: String?
     public var fileExtension: String { url.pathExtension.lowercased() }
 
     public init(session: RemoteSession, directory: String, item: RemoteItem) throws {
@@ -19,6 +21,8 @@ public struct FileEntry: Identifiable, Hashable, Sendable {
         size = item.size
         modified = item.modified
         ownerPermissions = item.permissions
+        owner = item.owner
+        group = item.group
     }
 
     public init(url: URL) throws {
@@ -29,7 +33,10 @@ public struct FileEntry: Identifiable, Hashable, Sendable {
         isSymbolicLink = values.isSymbolicLink ?? false
         size = Int64(values.fileSize ?? 0)
         modified = values.contentModificationDate ?? .distantPast
-        if let mode = (try? FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions]) as? NSNumber {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        owner = attributes?[.ownerAccountName] as? String ?? (attributes?[.ownerAccountID] as? NSNumber)?.stringValue
+        group = attributes?[.groupOwnerAccountName] as? String ?? (attributes?[.groupOwnerAccountID] as? NSNumber)?.stringValue
+        if let mode = attributes?[.posixPermissions] as? NSNumber {
             let bits = mode.intValue
             ownerPermissions = (isSymbolicLink ? "l" : (isDirectory ? "d" : "-")) +
                 (bits & 0o400 != 0 ? "r" : "-") + (bits & 0o200 != 0 ? "w" : "-") + (bits & 0o100 != 0 ? "x" : "-")
@@ -38,7 +45,7 @@ public struct FileEntry: Identifiable, Hashable, Sendable {
 }
 
 public enum SortField: String, CaseIterable, Codable, Sendable {
-    case name, size, modified, fileExtension, permissions
+    case name, size, modified, fileExtension, permissions, owner, group
     public var title: String {
         switch self {
         case .name: "Název"
@@ -46,6 +53,8 @@ public enum SortField: String, CaseIterable, Codable, Sendable {
         case .modified: "Změněno"
         case .fileExtension: "Typ"
         case .permissions: "Práva"
+        case .owner: "Vlastník"
+        case .group: "Skupina"
         }
     }
 }
@@ -81,6 +90,12 @@ public enum DirectoryReader {
             case .modified: result = lhs.modified.compare(rhs.modified)
             case .fileExtension: result = lhs.fileExtension.localizedStandardCompare(rhs.fileExtension)
             case .permissions: result = lhs.ownerPermissions.compare(rhs.ownerPermissions)
+            case .owner, .group:
+                let first = field == .owner ? lhs.owner : lhs.group
+                let second = field == .owner ? rhs.owner : rhs.group
+                // Keep unavailable metadata at the end of each folder/file group in either direction.
+                if (first == nil) != (second == nil) { return first != nil }
+                result = first?.localizedStandardCompare(second ?? "") ?? .orderedSame
             }
             let stable = result == .orderedSame ? lhs.name.localizedStandardCompare(rhs.name) : result
             if stable == .orderedSame {
