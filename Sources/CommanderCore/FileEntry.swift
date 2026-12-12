@@ -11,7 +11,21 @@ public struct FileEntry: Identifiable, Hashable, Sendable {
     public let ownerPermissions: String
     public let owner: String?
     public let group: String?
+    public let availability: CloudFiles.Availability
     public var fileExtension: String { url.pathExtension.lowercased() }
+
+    init(archiveURL: URL, name: String, directory: Bool, size: Int64, modified: Date?) {
+        url = archiveURL
+        self.name = name
+        isDirectory = directory
+        isSymbolicLink = false
+        self.size = size
+        self.modified = modified ?? .distantPast
+        ownerPermissions = "—"
+        owner = nil
+        group = nil
+        availability = .local
+    }
 
     public init(session: RemoteSession, directory: String, item: RemoteItem) throws {
         url = session.url(try RemotePath.child(directory, item.name))
@@ -23,11 +37,13 @@ public struct FileEntry: Identifiable, Hashable, Sendable {
         ownerPermissions = item.permissions
         owner = item.owner
         group = item.group
+        availability = .local
     }
 
     public init(url: URL) throws {
         let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey])
         self.url = url
+        availability = CloudFiles.availability(url)
         name = url.lastPathComponent
         isDirectory = values.isDirectory ?? false
         isSymbolicLink = values.isSymbolicLink ?? false
@@ -127,7 +143,8 @@ public enum CommanderError: LocalizedError {
 
 public enum DisplayFormat {
     public static func size(_ bytes: Int64, exact: Bool) -> String {
-        exact ? bytes.formatted(.number.locale(Locale(identifier: "cs_CZ"))) + " B" :
+        guard bytes >= 0 else { return "—" }
+        return exact ? bytes.formatted(.number.locale(Locale(identifier: "cs_CZ"))) + " B" :
             ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 

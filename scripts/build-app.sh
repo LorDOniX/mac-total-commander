@@ -38,6 +38,10 @@ cat > "$app_path/Contents/Info.plist" <<'PLIST'
   <key>NSDownloadsFolderUsageDescription</key><string>Pro zobrazení a správu stažených souborů.</string>
   <key>NSRemovableVolumesUsageDescription</key><string>Pro správu souborů na připojených discích.</string>
   <key>NSNetworkVolumesUsageDescription</key><string>Pro správu souborů na připojených síťových discích.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Mac Commander hledá služby Bonjour a připojuje se k vybraným serverům na místní síti.</string>
+  <key>NSBonjourServices</key><array>
+    <string>_smb._tcp</string><string>_webdav._tcp</string><string>_webdavs._tcp</string><string>_sftp-ssh._tcp</string><string>_ftp._tcp</string>
+  </array>
 </dict></plist>
 PLIST
 codesign --force --sign - "$app_path"

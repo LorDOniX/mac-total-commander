@@ -9,8 +9,14 @@ extension CommanderModel {
         canAddTransfer && mainWindow?.sheets.isEmpty != false
     }
 
+    func canReceiveFileDrop(at destination: URL) -> Bool {
+        guard canReceiveFileDrop else { return false }
+        if destination.isFileURL { return true }
+        return connectedTabs.contains { $0.remote?.url("/").host == destination.host && $0.remote?.isReadOnly == false } && !busy
+    }
+
     func receiveFileDrop(_ sources: [URL], to destination: URL) {
-        guard canReceiveFileDrop else { message = "Přetažení teď není dostupné. Počkejte na dokončení operace nebo zavřete dialog."; return }
+        guard canReceiveFileDrop(at: destination) else { message = "Přetažení do této složky teď není dostupné."; return }
         if !destination.isFileURL {
             copyFiles(sources, to: destination)
             return
@@ -28,7 +34,8 @@ extension CommanderModel {
         if !destination.isFileURL {
             guard !busy, destination.scheme == "commander-remote", sources.allSatisfy({
                 $0.isFileURL && ($0.host == nil || $0.host == "" || $0.host == "localhost") && !$0.path.utf8.contains(0)
-            }), let session = connectedTabs.compactMap(\.remote).first(where: { $0.url("/").host == destination.host }) else { return }
+            }), let session = connectedTabs.compactMap(\.remote).first(where: { $0.url("/").host == destination.host }),
+                  !session.isReadOnly else { return }
             run("Kopírování na server") {
                 try RemoteFiles.transfer(sources.map(FileLocation.local), to: .remote(session, destination.path),
                                          kind: .copy, collision: .skip)
@@ -67,7 +74,7 @@ struct PanelFileDrop: DropDelegate {
     @Binding var targeted: Bool
 
     func validateDrop(info: DropInfo) -> Bool {
-        model.canReceiveFileDrop && info.hasItemsConforming(to: [UTType.fileURL])
+        model.canReceiveFileDrop(at: destination) && info.hasItemsConforming(to: [UTType.fileURL])
     }
     func dropEntered(info: DropInfo) { targeted = validateDrop(info: info) }
     func dropExited(info: DropInfo) { targeted = false }

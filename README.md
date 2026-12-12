@@ -115,11 +115,27 @@ Na Macu může být pro F-klávesy potřeba Fn, případně změna nastavení fu
 
 ## Připojení k serveru
 
-Přes **Go → Connect to server…**, ikonu sítě v horní liště nebo Cmd+K otevřete správu serverů. Vyberte SFTP, FTP nebo explicitní FTPS a zadejte adresu, port, přihlašovací údaje a počáteční složku. Profily se ukládají do nastavení aplikace a hesla do Klíčenky macOS. U SFTP při prvním připojení porovnejte otisk s údaji správce serveru. Po změně klíče vyžaduje aplikace nové ověření. FTP přenáší údaje bez šifrování.
+Přes **Go → Connect to server…**, ikonu sítě v horní liště nebo Cmd+K otevřete správu serverů. Vyberte SFTP, FTP, explicitní FTPS nebo WebDAV a zadejte adresu, port, přihlašovací údaje a počáteční složku. Volba **Uložit profil a heslo při připojení** uloží profil do nastavení aplikace a heslo do Klíčenky macOS. U SFTP při prvním připojení porovnejte otisk s údaji správce serveru. Po změně klíče vyžaduje aplikace nové ověření.
+
+U WebDAV můžete do pole Server vložit celou adresu koncového bodu, například `https://cloud.example.org/remote.php/dav/files/uzivatel/`. Zvolte odpovídající protokol. Cesta WebDAV určuje kořen zobrazený v panelu. Počáteční složka je cesta uvnitř tohoto kořene. Pro WebDAV používejte HTTPS. FTP a WebDAV přes HTTP přenášejí data bez šifrování. [Specifikace WebDAV](https://www.rfc-editor.org/rfc/rfc4918.html)
 
 Po připojení se soubory zobrazí v aktivním tabu. Druhý panel může zůstat místní nebo otevřít jiný server. F5 kopíruje a F6 přesouvá výběr do složky ve druhém panelu. U vzdálených přenosů lze přeskočit existující cíl nebo ponechat obě položky. Operace běží na pozadí a vzdálené dávky se spouštějí přímo. F2 přejmenuje položku, F7 vytvoří složku a F8 po potvrzení trvale maže ze serveru. Tlačítko **Odpojit server** vrátí původní místní složku.
 
 F4 otevře pracovní kopii v nastaveném editoru. Po uložení v editoru zvolte **Nahrát změny** v přehledu **Úpravy souborů na serveru**. Aplikace ověří, že se vzdálený obsah od stažení nezměnil. Když změnu zjistí, ponechá pracovní kopii a ohlásí konflikt.
+
+## Další zdroje souborů
+
+- **Go → SMB shares…** připojí sdílení podle adresy `smb://server/sdileni`. Přihlášení zajišťuje macOS. Připojený svazek otevřete v panelu a používáte na něm běžné operace. Ze stejného dialogu ho lze vysunout.
+- **Go → Bonjour services…** hledá v místní síti SMB, SFTP, FTP a WebDAV. Výběr služby předvyplní adresu připojení. macOS může při prvním hledání požádat o přístup k místní síti. [Oprávnění k místní síti v macOS](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)
+- **Go → Android…** používá `adb` z Android SDK Platform Tools. Pokud ho aplikace nenajde, vyberte jej v dialogu. Na telefonu povolte ladění USB a potvrďte připojení tohoto Macu. Aplikace pak otevře sdílené úložiště zařízení v panelu. [Nastavení ADB](https://developer.android.com/tools/adb)
+- **Go → Cloud storage…** otevře iCloud Drive nebo složku poskytovatele dostupného přes macOS. Ikona cloudu označuje soubor bez místních dat. **File → Download cloud files…** požádá macOS nebo poskytovatele o stažení vybraných souborů. Dokončení a dostupnost bez sítě závisejí na poskytovateli. [Soubory bez místních dat v macOS](https://developer.apple.com/documentation/technotes/tn3150-getting-ready-for-data-less-files?language=objc)
+
+### Externí poskytovatelé
+
+**Go → Connect external provider…** otevře zdroj jen pro čtení. Vyberte vlastní důvěryhodný spustitelný soubor. Aplikace jej spouští s oprávněními přihlášeného uživatele. Rozhraní verze 1 má dva příkazy. První cesta zdroje je `/`.
+
+- `executable list /cesta` zapíše na standardní výstup UTF-8 JSON, například `{"version":1,"entries":[{"name":"example.txt","directory":false,"bytes":13,"modified":1234567890}]}`. Každý název je jedna jedinečná část cesty. Soubory vyžadují nezápornou velikost v bajtech. Čas poslední změny je volitelný, v sekundách od Unixové epochy.
+- `executable download /cesta/k/souboru /absolutni/docasny/cil` zapíše přesné bajty do předané dočasné cesty. Oba příkazy vracejí kód 0 při úspěchu. Text chyby lze zapsat na standardní chybový výstup.
 
 ## Omezení a další fáze
 

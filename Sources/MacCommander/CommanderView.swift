@@ -106,6 +106,15 @@ struct CommanderView: View {
         .sheet(isPresented: $model.showCommandBarEditor) { CommandBarEditor(preferences: model.preferences) }
         .sheet(item: $model.batchRenameRequest) { request in BatchRenameView(model: model, request: request) }
         .sheet(isPresented: $model.showServers) { ServerConnectionsView(model: model, target: model.tab) }
+        .sheet(item: $model.sourceManager) { manager in
+            switch manager {
+            case .smb: SMBConnectionsView(model: model, target: model.tab)
+            case .bonjour: BonjourSourcesView(model: model, target: model.tab)
+            case .android: AndroidDevicesView(model: model, target: model.tab)
+            case .cloud: CloudSourcesView(model: model, target: model.tab)
+            case .provider: ProviderConnectView(model: model, target: model.tab)
+            }
+        }
         .sheet(isPresented: $model.showRemoteEdits) { RemoteEditsView(model: model) }
     }
 
@@ -188,7 +197,7 @@ struct CommanderView: View {
             Text("\(selected.count) z \(model.tab.visibleEntries.count) vybráno" + (selected.count == 1 ? " – \(selected[0].name)" : ""))
                 .lineLimit(1).fontWeight(.medium)
             if !selectedFiles.isEmpty {
-                Text("· \(DisplayFormat.size(selectedFiles.reduce(0) { $0 + $1.size }, exact: model.preferences.exactSizes))")
+                Text("· \(DisplayFormat.size(selectedFiles.reduce(0) { $0 + max(0, $1.size) }, exact: model.preferences.exactSizes))")
                     .help("Součet velikostí vybraných souborů bez obsahu složek.")
             }
             if model.busy || model.message != "Připraveno" {

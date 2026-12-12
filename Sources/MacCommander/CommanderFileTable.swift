@@ -113,7 +113,7 @@ struct CommanderFileTable: NSViewRepresentable {
         scroll.validateFiles = { urls, destination in
             let owner = context.coordinator.owner
             if owner.tab.remote != nil {
-                return !owner.model.busy && owner.model.canReceiveFileDrop && !urls.isEmpty && urls.allSatisfy(\.isFileURL)
+                return owner.model.canReceiveFileDrop(at: destination) && !urls.isEmpty && urls.allSatisfy(\.isFileURL)
             }
             return owner.model.canReceiveFileDrop && (try? FileDropPlan(sources: urls, destination: destination)) != nil
         }
@@ -242,7 +242,9 @@ struct CommanderFileTable: NSViewRepresentable {
                 view.identifier = column.identifier
                 view.imageScaling = .scaleProportionallyDown
                 if let item {
-                    view.image = item.isDirectory ? FileIcons.folder : FileIcons.image(for: item)
+                    if item.availability != .local {
+                        view.image = NSImage(systemSymbolName: "icloud.and.arrow.down", accessibilityDescription: item.availability.rawValue)
+                    } else { view.image = item.isDirectory ? FileIcons.folder : FileIcons.image(for: item) }
                     view.contentTintColor = item.isDirectory ? NSColor(red: 0.83, green: 0.58, blue: 0.13, alpha: 1) : nil
                 } else {
                     view.image = NSImage(systemSymbolName: "arrow.up.circle.fill", accessibilityDescription: "Nadřazená složka")
@@ -287,7 +289,7 @@ struct CommanderFileTable: NSViewRepresentable {
             }
             cell.baseColor = item?.name.hasPrefix(".") == true ? .secondaryLabelColor : .labelColor
             text.textColor = cell.baseColor
-            cell.toolTip = item?.url.path ?? "Nadřazená složka"
+            cell.toolTip = item.map { $0.availability == .local ? $0.url.path : "\($0.url.path) · \($0.availability.rawValue)" } ?? "Nadřazená složka"
             return cell
         }
 

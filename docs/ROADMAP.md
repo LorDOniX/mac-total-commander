@@ -37,9 +37,11 @@ Konkrétní neaktivní položky horních nabídek a jejich další plán jsou v 
 
 ## Fáze 4 — vzdálené zdroje a rozšíření
 
-- **Hotovo:** SFTP, FTP a explicitní FTPS s uloženými profily, hesly v Klíčence, výpisem v panelech, přesuny, kopírováním, mazáním a úpravami přes pracovní kopii. WebDAV a vlastní správce SMB připojení zůstávají plánované. Připojené SMB svazky lze procházet jako lokální složky.
-- Cloudová úložiště přes poskytovatele souborů; práce s nedostupnými/offline položkami.
-- Rozhraní poskytovatelů souborů (lokální, archiv, síť) a teprve poté pluginy.
+- **Hotovo:** SFTP, FTP, explicitní FTPS a WebDAV (HTTPS nebo HTTP) s profily, hesly v Klíčence, výpisem v panelech, přesuny, kopírováním, mazáním a úpravami přes pracovní kopii.
+- **Hotovo:** připojení a vysunutí SMB přes macOS a vyhledávání služeb SMB, SFTP, FTP a WebDAV přes Bonjour.
+- **Hotovo v základní podobě:** sdílené úložiště autorizovaného Androidu přes ADB. MTP je možné rozšíření.
+- **Hotovo v základní podobě:** rychlý přístup k iCloud Drive a poskytovatelům macOS, označení souborů pouze online a požadavek na stažení. Udržování trvale dostupné kopie závisí na poskytovateli.
+- **Hotovo v základní podobě:** společné rozhraní výpisu pro místní, archivní a vzdálené zdroje. Externí poskytovatelé verze 1 umožňují výpis a stahování. Formát je v [README](../README.md#externí-poskytovatelé).
 
 ## Windows: kolik práce navíc
 

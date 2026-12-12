@@ -313,7 +313,7 @@ struct FolderContents<TabBar: View>: View {
             .contextMenu { contextActions(selected ? tab.selection : [item.url]) }
             .id(item.url)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(item.name)
+            .accessibilityLabel(item.availability == .local ? item.name : "\(item.name) · \(item.availability.rawValue)")
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : [.isButton])
             .accessibilityAction { activate(); filesFocused = true; selectGrid(item.url) }
             .accessibilityAction(named: "Přidat nebo odebrat z výběru") { activate(); selectGrid(item.url, modifiers: .command) }
@@ -412,6 +412,9 @@ struct FileIcon: View {
         Group {
             if item.isDirectory {
                 Image(systemName: "folder.fill").resizable().scaledToFit().foregroundStyle(CommanderStyle.folder)
+            } else if item.availability != .local {
+                Image(systemName: "icloud.and.arrow.down").resizable().scaledToFit().foregroundStyle(CommanderStyle.blue)
+                    .accessibilityLabel(item.availability.rawValue)
             } else {
                 Image(nsImage: FileIcons.image(for: item)).resizable().interpolation(.high).scaledToFit()
             }

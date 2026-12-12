@@ -24,6 +24,9 @@ public enum RemoteFiles {
                                 collision: TransferCollision) throws -> OperationReport {
         guard let first = files.first else { return OperationReport() }
         return try withStorages(first, directory) { origin, destination, sameStorage in
+            guard destination.writable, kind != .move || origin.writable else {
+                throw CommanderError.message("Poskytovatel umožňuje pouze kopírování ze zdroje.")
+            }
             var report = OperationReport()
             var reserved = Set(try destination.list(directory.path).map(\.name))
             let workspace = try RemoteProcess.privateDirectory()
@@ -87,7 +90,11 @@ public enum RemoteFiles {
                             try destination.publish(staging, as: target)
                             published = true
                             if kind == .move {
-                                try deleteKnownTree(origin, root: source, tree: tree)
+                                if item.kind == .directory, !origin.removesOnlyEmptyDirectories {
+                                    try removePublishedDirectory(origin, source: source, tree: tree)
+                                } else {
+                                    try deleteKnownTree(origin, root: source, tree: tree)
+                                }
                             }
                         } catch {
                             if !published {
@@ -274,6 +281,32 @@ public enum RemoteFiles {
         try deleteKnownTree(storage, root: path, tree: tree)
     }
 
+    /// DAV collection DELETE is inherently recursive. After publishing the copy, isolate the source under
+    /// a private name, verify that it still contains the original inventory, then remove known entries.
+    private static func removePublishedDirectory(_ storage: Storage, source: String, tree: [TreeEntry]) throws {
+        let isolated = try storage.child(RemotePath.parent(source), ".commander-move-" + UUID().uuidString)
+        try storage.publish(source, as: isolated)
+        do {
+            guard let root = try storage.item(isolated), root.kind == .directory else {
+                throw CommanderError.message("Přesunutá zdrojová složka se změnila.")
+            }
+            let current = try inventory(storage, at: isolated, item: root)
+            let byPath = Dictionary(grouping: current, by: \.components)
+            guard current.count == tree.count, tree.allSatisfy({ entry in
+                guard let matches = byPath[entry.components], matches.count == 1, let match = matches.first else { return false }
+                return entry.item.kind == .directory ? match.item.kind == .directory : entry.item == match.item
+            }) else {
+                throw CommanderError.message("Zdroj se během přesunu změnil.")
+            }
+        } catch {
+            do { try storage.publish(isolated, as: source) }
+            catch { throw CommanderError.message("Zdroj nelze vrátit na původní místo. Zůstal v \(isolated).") }
+            throw error
+        }
+        do { try deleteKnownTree(storage, root: isolated, tree: tree) }
+        catch { throw CommanderError.message("Zbytky zdroje zůstaly v \(isolated). \(error.localizedDescription)") }
+    }
+
     private static func deleteKnownTree(_ storage: Storage, root: String, tree: [TreeEntry]) throws {
         for entry in tree.reversed() {
             let path = try treePath(storage, root: root, components: entry.components)
@@ -307,7 +340,7 @@ public enum RemoteFiles {
     }
 
     private static func verifySize(_ local: URL, expected: Int64) throws {
-        guard try local.resourceValues(forKeys: [.fileSizeKey]).fileSize.map(Int64.init) == expected else {
+        guard expected >= 0, try local.resourceValues(forKeys: [.fileSizeKey]).fileSize.map(Int64.init) == expected else {
             throw CommanderError.message("Velikost kopie neodpovídá zdroji.")
         }
     }
@@ -320,7 +353,7 @@ public enum RemoteFiles {
         case (.remote(let remote, _), .local): return try remote.withTransport { try work(.remote($0), .local, false) }
         case (.remote(let origin, _), .remote(let destination, _)):
             return try origin.withTransport { first in
-                if origin.profile == destination.profile { return try work(.remote(first), .remote(first), true) }
+                if origin.usesSameStorage(as: destination) { return try work(.remote(first), .remote(first), true) }
                 return try destination.withTransport { try work(.remote(first), .remote($0), false) }
             }
         }
@@ -329,6 +362,16 @@ public enum RemoteFiles {
 
 private enum Storage {
     case local, remote(any RemoteTransport)
+
+    var removesOnlyEmptyDirectories: Bool {
+        if case .remote(let client) = self { return client.removesOnlyEmptyDirectories }
+        return true
+    }
+
+    var writable: Bool {
+        if case .remote(let client) = self { return client.writable }
+        return true
+    }
 
     func child(_ parent: String, _ name: String) throws -> String {
         switch self {
@@ -340,7 +383,7 @@ private enum Storage {
     func canonical(_ path: String) throws -> String {
         switch self {
         case .local: URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
-        case .remote: try RemotePath.resolve(path)
+        case .remote(let client): try client.canonicalPath(path)
         }
     }
 

@@ -165,19 +165,13 @@ final class FolderTab: Identifiable {
         loading = true
         let location = directory
         let recursiveFiles = recursiveFiles
-        let remote = remote
+        let provider: any FileSource = remote.map { $0 as any FileSource } ?? LocalFileSource()
         let read = Task.detached(priority: recursiveFiles ? .utility : .userInitiated) {
-            if let remote {
-                let entries = try remote.list(location.path).filter { showHidden || !$0.name.hasPrefix(".") }.map {
-                    try FileEntry(session: remote, directory: location.path, item: $0)
-                }
-                return (entries: entries, skipped: 0)
-            }
             if recursiveFiles {
                 let result = try DirectoryReader.readRecursiveFiles(location, showHidden: showHidden)
                 return (entries: result.entries, skipped: result.skipped)
             }
-            return (entries: try DirectoryReader.read(location, showHidden: showHidden), skipped: 0)
+            return (entries: try provider.entries(in: location, showHidden: showHidden), skipped: 0)
         }
         readTask = read
         Task { [weak self] in
@@ -397,6 +391,7 @@ final class CommanderModel {
     var undoRename: RenameUndo?
     var batchRenameRequest: BatchRenameRequest?
     var showServers = false
+    var sourceManager: SourceManager?
     var showRemoteEdits = false
     var serverProfiles = ServerProfiles.load()
     var remoteEdits: [RemoteFiles.Edit] = []
@@ -490,6 +485,7 @@ final class CommanderModel {
 
     func edit() {
         if let remote = tab.remote {
+            guard !remote.isReadOnly else { return }
             if let item = selected.first(where: { !$0.isDirectory && !$0.isSymbolicLink }) {
                 fetchRemoteFile(remote, path: item.url.path, action: .edit)
             }
@@ -600,7 +596,7 @@ final class CommanderModel {
     }
 
     func newItem(directory: Bool) {
-        guard !busy else { return }
+        guard !busy, tab.remote?.isReadOnly != true else { return }
         let location = tab.directory
         let title = directory ? "Nová složka" : "Nový soubor"
         if let remote = tab.remote {
@@ -622,7 +618,7 @@ final class CommanderModel {
     }
 
     func rename() {
-        guard !busy, selected.count == 1, let item = selected.first,
+        guard !busy, tab.remote?.isReadOnly != true, selected.count == 1, let item = selected.first,
               let name = prompt("Přejmenovat", detail: item.url.path, initial: item.name, action: "Přejmenovat") else { return }
         if let remote = tab.remote {
             run("Přejmenování na serveru") {
@@ -635,7 +631,7 @@ final class CommanderModel {
     }
 
     func trash() {
-        guard !busy, !selected.isEmpty else { return }
+        guard !busy, tab.remote?.isReadOnly != true, !selected.isEmpty else { return }
         let sources = selected.map(\.url)
         if let remote = tab.remote {
             guard confirm("Smazat ze serveru?", detail: "Serverové mazání je trvalé. Vybrané položky: \(sources.count)",

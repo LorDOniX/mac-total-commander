@@ -18,7 +18,7 @@ struct FileThumbnail: View {
     }()
 
     private var key: String? {
-        guard item.url.isFileURL, !item.isDirectory, let type = UTType(filenameExtension: item.fileExtension),
+        guard item.url.isFileURL, item.availability == .local, !item.isDirectory, let type = UTType(filenameExtension: item.fileExtension),
               type.conforms(to: .image) || type.conforms(to: .movie) || type.conforms(to: .video) else { return nil }
         return "\(item.url.absoluteString)|\(item.modified.timeIntervalSinceReferenceDate)|\(item.size)|\(scale)"
     }

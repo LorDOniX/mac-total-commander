@@ -318,3 +318,12 @@ Na macOS 27.2.1 prošlo 109 automatických testů. Sestavená aplikace prošla k
 - **Archivy.** V aplikaci vznikl ZIP s heslem. Prohlížeč zobrazil podsložku a rozbalil jeden její soubor do druhého panelu. Test ověřil odmítnutí špatného hesla a překročeného limitu i shodu celého rozbaleného obsahu. [Rozhraní libarchive](https://raw.githubusercontent.com/libarchive/libarchive/v3.7.4/libarchive/archive.h)
 - **Části a metadata.** Rozdělení vytvořilo dvě části a manifest. Spojený obsah byl bajtově shodný. Test poškozené části potvrdil úklid nezveřejněného výsledku. V aplikaci bylo změněno oprávnění na 0640 a ověřeno vrácení názvu. Test ověřil nastavení dat vytvoření, změny i přístupu.
 - **Hledání a příkazy.** Spotlight v systémové složce vrátil `TextEdit.app`. Dotaz šlo uložit a znovu načíst. Příkaz s argumentem `%folder%` vypsal cestu aktivního panelu a skončil s kódem 0. [Syntaxe dotazů Spotlightu](https://developer.apple.com/library/archive/documentation/Carbon/Conceptual/SpotlightQuery/Concepts/QueryFormat.html)
+
+## Vzdálené zdroje a poskytovatelé — 12. prosince 2026
+
+Na macOS 27.2.1 prošlo 115 automatických testů v 25 sadách. Release sestavení prošlo přísnou kontrolou podpisu a validací `Info.plist`.
+
+- **WebDAV.** Test proti serveru WsgiDAV na místní smyčce ověřil přihlášení heslem, seznam u koncového bodu s vlastní cestou, nahrání, přejmenování, úpravu pracovní kopie, stažení, přesun složky na místní disk a smazání. Samostatný test ověřil odmítnutí cest mimo kolekci.
+- **Poskytovatelé.** Test ověřil virtuální složky archivu a výpis, stažení a ochranu před zápisem u zkušebního externího poskytovatele.
+- **SMB a Android.** Testy ověřily validaci adresy SMB a zpracování autorizace zařízení i názvů souborů Androidu. Ověření připojení ke skutečnému sdílení a fyzickému telefonu zůstává otevřené.
+- **Rozhraní, Bonjour a cloud.** Automatizace okna vypršela. Hledání skutečné služby Bonjour a stažení souboru z přihlášeného cloudového účtu zůstávají bez ověření.

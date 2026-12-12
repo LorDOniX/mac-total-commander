@@ -102,6 +102,7 @@ struct CommanderCommands: Commands {
         }
         Button("Operation history…") { model.showOperationHistory = true }
         Button("User commands…") { model.showUserCommands = true }.disabled(model.busy || model.tab.remote != nil)
+        Button("Download cloud files…") { model.downloadCloudFiles() }.disabled(!model.canDownloadCloudFiles)
         Menu("Transfer queue") {
             Button("Open transfer manager") { openWindow(id: "transfer-queue") }
                 .keyboardShortcut("j", modifiers: [.command, .shift])
@@ -228,8 +229,11 @@ struct CommanderCommands: Commands {
             Menu("Bookmarks") { FavoriteLocationsList(model: model) }
         }
         Divider()
-        Menu("Android") { PlannedMenuItem("Connect device…") }.disabled(true)
-        Menu("Bonjour services") { PlannedMenuItem("Browse services…") }.disabled(true)
+        Button("SMB shares…") { model.sourceManager = .smb }.disabled(model.busy)
+        Button("Bonjour services…") { model.sourceManager = .bonjour }.disabled(model.busy)
+        Button("Android…") { model.sourceManager = .android }.disabled(model.busy)
+        Button("Cloud storage…") { model.sourceManager = .cloud }
+        Button("Connect external provider…") { model.sourceManager = .provider }.disabled(model.busy)
         Divider()
         ForEach(FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? [], id: \.self) { url in
             Button(url.lastPathComponent.isEmpty ? "/" : url.lastPathComponent) { model.openFavorite(url.path) }

@@ -58,7 +58,8 @@ enum ServerProfiles {
 
 extension CommanderModel {
     var canTransferSelection: Bool {
-        tab.remote != nil || other.current.remote != nil ? !busy : canAddTransfer
+        guard other.current.remote?.isReadOnly != true else { return false }
+        return tab.remote != nil || other.current.remote != nil ? !busy : canAddTransfer
     }
 
     var connectedTabs: [FolderTab] { (left.tabs + right.tabs).filter { $0.remote != nil } }
@@ -82,7 +83,8 @@ extension CommanderModel {
     }
 
     func transferRemote(_ kind: TransferKind) {
-        guard !busy, !selected.isEmpty else { return }
+        guard !busy, !selected.isEmpty, other.current.remote?.isReadOnly != true,
+              kind != .move || tab.remote?.isReadOnly != true else { return }
         let sources = selected.map { tab.fileLocation($0.url) }
         let destination = other.current
         let name = kind == .copy ? "Kopírování" : "Přesun"
@@ -167,6 +169,7 @@ extension CommanderModel {
 struct ServerConnectionsView: View {
     @Bindable var model: CommanderModel
     let target: FolderTab
+    var suggestedProfile: ServerProfile? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ServerProfile()
     @State private var password = ""
@@ -201,13 +204,18 @@ struct ServerConnectionsView: View {
                 Form {
                     TextField("Název profilu", text: $draft.name)
                     Picker("Protokol", selection: $draft.transport) {
-                        ForEach(RemoteProtocol.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        ForEach(RemoteProtocol.serverProtocols, id: \.self) { Text($0.rawValue).tag($0) }
                     }
-                    TextField("Server", text: $draft.host)
+                    TextField("Server", text: $draft.host,
+                              prompt: Text(draft.transport.isWebDAV ? "Server nebo URL WebDAV" : "Adresa serveru"))
                     TextField("Port", text: $port)
                     TextField("Uživatel", text: $draft.username)
                     SecureField("Heslo", text: $password, prompt: Text(selection == nil ? "" : "Použít heslo z Klíčenky"))
                     TextField("Počáteční složka", text: $draft.initialDirectory)
+                    if draft.transport.isWebDAV {
+                        TextField("Cesta služby WebDAV", text: Binding(get: { draft.webDAVBasePath ?? "/" },
+                                                                       set: { draft.webDAVBasePath = $0 }))
+                    }
                     if selection != nil { Toggle("Odstranit uložené heslo", isOn: $forgetPassword) }
                     if draft.transport == .sftp, let key = draft.hostKey {
                         HStack {
@@ -215,8 +223,8 @@ struct ServerConnectionsView: View {
                             Button("Zapomenout otisk") { draft.hostKey = nil }
                         }
                     }
-                    if draft.transport == .ftp {
-                        Label("FTP posílá přihlašovací údaje a soubory bez šifrování.", systemImage: "lock.open")
+                    if draft.transport == .ftp || draft.transport == .webDAVHTTP {
+                        Label("Tento protokol přenáší údaje a soubory bez šifrování.", systemImage: "lock.open")
                             .foregroundStyle(.secondary)
                     }
                 }.formStyle(.columns)
@@ -247,6 +255,11 @@ struct ServerConnectionsView: View {
             if port == String(old.defaultPort) { port = String(new.defaultPort) }
         }
         .onAppear {
+            if let suggestedProfile {
+                draft = suggestedProfile
+                port = String(suggestedProfile.port)
+                return
+            }
             let id = target.remote?.profile.id ?? model.serverProfiles.first?.id
             selection = id
             load(id)
@@ -275,7 +288,19 @@ struct ServerConnectionsView: View {
         profile.username = profile.username.trimmingCharacters(in: .whitespacesAndNewlines)
         profile.name = profile.name.trimmingCharacters(in: .whitespacesAndNewlines)
         profile.port = Int(port) ?? 0
+        if profile.transport.isWebDAV, profile.host.contains("://") {
+            let scheme = profile.transport == .webDAVHTTP ? "http" : "https"
+            guard let endpoint = URLComponents(string: profile.host), endpoint.scheme?.lowercased() == scheme,
+                  let host = endpoint.host, endpoint.user == nil, endpoint.password == nil, endpoint.query == nil,
+                  endpoint.fragment == nil else {
+                throw CommanderError.message("Zadejte URL odpovídající vybranému protokolu, bez přihlašovacích údajů v adrese.")
+            }
+            profile.host = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+            profile.port = endpoint.port ?? profile.transport.defaultPort
+            profile.webDAVBasePath = endpoint.path.isEmpty ? "/" : endpoint.path
+        }
         profile.initialDirectory = try RemotePath.resolve(profile.initialDirectory)
+        if profile.transport.isWebDAV { profile.webDAVBasePath = try RemotePath.resolve(profile.webDAVBasePath ?? "/") }
         try profile.validate()
         guard ServerProfile.validCredential(password) else { throw CommanderError.message("Heslo nelze použít.") }
         let stored = model.serverProfiles.first { $0.id == profile.id }

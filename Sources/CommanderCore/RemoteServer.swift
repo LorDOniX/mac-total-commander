@@ -3,8 +3,20 @@ import Darwin
 import Foundation
 
 public enum RemoteProtocol: String, Codable, CaseIterable, Sendable {
-    case sftp = "SFTP", ftp = "FTP", ftps = "FTPS"
-    public var defaultPort: Int { self == .sftp ? 22 : 21 }
+    case sftp = "SFTP", ftp = "FTP", ftps = "FTPS", webDAV = "WebDAV (HTTPS)", webDAVHTTP = "WebDAV (HTTP)"
+    case android = "Android (ADB)", provider = "Externí poskytovatel"
+
+    public static var serverProtocols: [Self] { [.sftp, .ftp, .ftps, .webDAV, .webDAVHTTP] }
+    public var isWebDAV: Bool { self == .webDAV || self == .webDAVHTTP }
+    public var defaultPort: Int {
+        switch self {
+        case .sftp: 22
+        case .ftp, .ftps: 21
+        case .webDAV: 443
+        case .webDAVHTTP: 80
+        case .android, .provider: 0
+        }
+    }
 }
 
 public struct ServerProfile: Identifiable, Codable, Equatable, Sendable {
@@ -15,6 +27,7 @@ public struct ServerProfile: Identifiable, Codable, Equatable, Sendable {
     public var port = 22
     public var username = ""
     public var initialDirectory = "/"
+    public var webDAVBasePath: String?
     public var hostKey: SSHHostKey?
 
     public init() {}
@@ -22,10 +35,12 @@ public struct ServerProfile: Identifiable, Codable, Equatable, Sendable {
     public func validate() throws {
         let hostCharacters = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-:")
         guard !host.isEmpty, !host.hasPrefix("-"), host.unicodeScalars.allSatisfy(hostCharacters.contains),
-              !username.isEmpty, !username.contains(":"), Self.validCredential(username), (1...65535).contains(port) else {
+              (transport.isWebDAV || !username.isEmpty), !username.contains(":"), Self.validCredential(username),
+              RemoteProtocol.serverProtocols.contains(transport), (1...65535).contains(port) else {
             throw CommanderError.message("Zkontrolujte adresu serveru, port a uživatelské jméno.")
         }
         _ = try RemotePath.resolve(initialDirectory)
+        if transport.isWebDAV { _ = try RemotePath.resolve(webDAVBasePath ?? "/") }
     }
 
     public static func validCredential(_ text: String) -> Bool {
@@ -116,6 +131,9 @@ public struct RemoteItem: Equatable, Sendable {
 }
 
 protocol RemoteTransport {
+    var removesOnlyEmptyDirectories: Bool { get }
+    var writable: Bool { get }
+    func canonicalPath(_ path: String) throws -> String
     func list(_ path: String) throws -> [RemoteItem]
     func download(_ path: String, to local: URL) throws
     func upload(_ local: URL, to path: String) throws
@@ -124,14 +142,62 @@ protocol RemoteTransport {
     func rename(_ source: String, to target: String) throws
 }
 
+extension RemoteTransport {
+    var removesOnlyEmptyDirectories: Bool { true }
+    var writable: Bool { true }
+    func canonicalPath(_ path: String) throws -> String { try RemotePath.resolve(path) }
+}
+
 public struct RemoteSession: Sendable {
+    private enum Endpoint: Sendable {
+        case android(AndroidDevice, URL)
+        case provider(ExternalFileProvider)
+    }
     public let profile: ServerProfile
     private let password: String
+    private let endpoint: Endpoint?
     public init(profile: ServerProfile, password: String) {
         self.profile = profile
         self.password = password
+        self.endpoint = nil
     }
 
+    public init(android device: AndroidDevice, adb: URL) {
+        var profile = ServerProfile()
+        profile.transport = .android
+        profile.name = device.name
+        profile.host = device.id
+        profile.port = 0
+        self.profile = profile
+        self.password = ""
+        self.endpoint = .android(device, adb)
+    }
+
+    public init(provider: ExternalFileProvider) {
+        var profile = ServerProfile()
+        profile.transport = .provider
+        profile.name = provider.name
+        profile.host = provider.name
+        profile.port = 0
+        self.profile = profile
+        self.password = ""
+        self.endpoint = .provider(provider)
+    }
+
+    public var isReadOnly: Bool { profile.transport == .provider }
+
+    func usesSameStorage(as other: Self) -> Bool {
+        switch (endpoint, other.endpoint) {
+        case (.android(let a, _), .android(let b, _)): a.id == b.id
+        case (.provider(let a), .provider(let b)): a.executable == b.executable
+        case (nil, nil):
+            profile.transport == other.profile.transport && profile.host.lowercased() == other.profile.host.lowercased() &&
+                profile.port == other.profile.port && profile.username == other.profile.username &&
+                (profile.webDAVBasePath ?? "/") == (other.profile.webDAVBasePath ?? "/") &&
+                profile.hostKey == other.profile.hostKey && password == other.password
+        default: false
+        }
+    }
     public func url(_ path: String) -> URL {
         var components = URLComponents()
         components.scheme = "commander-remote"
@@ -145,6 +211,12 @@ public struct RemoteSession: Sendable {
     }
 
     func withTransport<T>(_ work: (any RemoteTransport) throws -> T) throws -> T {
+        if let endpoint {
+            switch endpoint {
+            case .android(let device, let adb): return try work(AndroidTransport(adb: adb, device: device))
+            case .provider(let provider): return try work(provider)
+            }
+        }
         try profile.validate()
         guard ServerProfile.validCredential(password) else {
             throw CommanderError.message("Heslo obsahuje nepodporované řídicí znaky nebo je příliš dlouhé.")
@@ -152,6 +224,8 @@ public struct RemoteSession: Sendable {
         switch profile.transport {
         case .sftp: return try work(SFTPTransport(profile: profile, password: password))
         case .ftp, .ftps: return try work(FTPTransport(profile: profile, password: password))
+        case .webDAV, .webDAVHTTP: return try work(WebDAVTransport(profile: profile, password: password))
+        case .android, .provider: throw CommanderError.message("Zdroj vyžaduje samostatné připojení.")
         }
     }
 }
@@ -166,7 +240,7 @@ enum RemoteProcess {
         return directory
     }
 
-    static func run(_ executable: String, _ arguments: [String], input: Data? = nil) throws -> Data {
+    static func run(_ executable: String, _ arguments: [String], input: Data? = nil, maximumOutputBytes: Int? = nil) throws -> Data {
         try Task.checkCancellation()
         let directory = try privateDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -198,6 +272,14 @@ enum RemoteProcess {
             let bytes = try reader.read(upToCount: 8192) ?? Data()
             throw CommandFailure(status: process.terminationStatus, details: String(decoding: bytes, as: UTF8.self)
                 .trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        if let maximumOutputBytes {
+            let reader = try FileHandle(forReadingFrom: output)
+            defer { try? reader.close() }
+            guard let data = try RegularFile.readToLimit(reader, limit: maximumOutputBytes) else {
+                throw CommanderError.message("Výstup poskytovatele je příliš velký.")
+            }
+            return data
         }
         return try Data(contentsOf: output)
     }

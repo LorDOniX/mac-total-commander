@@ -46,10 +46,13 @@ enum FileCommand: String, CaseIterable, Identifiable {
 
     @MainActor func enabled(in model: CommanderModel) -> Bool {
         switch self {
-        case .rename: !model.busy && model.selected.count == 1
-        case .preview, .edit, .trash: !model.busy && !model.selected.isEmpty
-        case .copy, .move: model.canTransferSelection && !model.selected.isEmpty
-        case .folder, .refresh, .close: !model.busy
+        case .rename: !model.busy && model.selected.count == 1 && model.tab.remote?.isReadOnly != true
+        case .preview: !model.busy && !model.selected.isEmpty
+        case .edit, .trash: !model.busy && !model.selected.isEmpty && model.tab.remote?.isReadOnly != true
+        case .copy: model.canTransferSelection && !model.selected.isEmpty
+        case .move: model.canTransferSelection && !model.selected.isEmpty && model.tab.remote?.isReadOnly != true
+        case .folder: !model.busy && model.tab.remote?.isReadOnly != true
+        case .refresh, .close: !model.busy
         case .size: !model.busy && model.tab.remote == nil
         case .merge: model.canMergeFolders
         }
