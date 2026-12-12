@@ -9,6 +9,8 @@ final class Preferences {
     var exactSizes: Bool { didSet { defaults.set(exactSizes, forKey: "exactSizes") } }
     var isoDates: Bool { didSet { defaults.set(isoDates, forKey: "isoDates") } }
     var editorPath: String { didSet { defaults.set(editorPath, forKey: "editorPath") } }
+    var additionalEditors: [String] { didSet { defaults.set(additionalEditors, forKey: "additionalEditors") } }
+    var editors: [String] { [editorPath] + additionalEditors.filter { $0 != editorPath } }
     var favoritePaths: [String] { didSet { defaults.set(favoritePaths, forKey: "favoritePaths") } }
     var foldersFirst: Bool { didSet { defaults.set(foldersFirst, forKey: "foldersFirst") } }
     var showParent: Bool { didSet { defaults.set(showParent, forKey: "showParent") } }
@@ -22,13 +24,19 @@ final class Preferences {
     var showFolderSizes: Bool { didSet { defaults.set(showFolderSizes, forKey: "showFolderSizes") } }
     var commandBar: [String] { didSet { defaults.set(commandBar, forKey: "commandBar") } }
     var functionKeys: [String: Int] { didSet { defaults.set(functionKeys, forKey: "functionKeys") } }
+    var archiveLimitGiB: Int { didSet { defaults.set(archiveLimitGiB, forKey: "archiveLimitGiB") } }
+    var archiveLimitBytes: Int64? {
+        archiveLimitGiB > 0 ? Int64(min(archiveLimitGiB, Int(Int64.max >> 30))) << 30 : nil
+    }
     private let defaults = UserDefaults.standard
 
     init() {
+        archiveLimitGiB = UserDefaults.standard.integer(forKey: "archiveLimitGiB")
         showHidden = UserDefaults.standard.bool(forKey: "showHidden")
         exactSizes = UserDefaults.standard.bool(forKey: "exactSizes")
         isoDates = UserDefaults.standard.bool(forKey: "isoDates")
         editorPath = UserDefaults.standard.string(forKey: "editorPath") ?? "/System/Applications/TextEdit.app"
+        additionalEditors = UserDefaults.standard.stringArray(forKey: "additionalEditors") ?? []
         favoritePaths = UserDefaults.standard.stringArray(forKey: "favoritePaths") ?? []
         foldersFirst = UserDefaults.standard.object(forKey: "foldersFirst") as? Bool ?? true
         showParent = UserDefaults.standard.object(forKey: "showParent") as? Bool ?? true
@@ -378,6 +386,15 @@ final class CommanderModel {
     var checksumRequest: ChecksumRequest?
     var manifestRequest: ManifestRequest?
     var comparisonRequest: FolderComparisonRequest?
+    var showFolderSync = false
+    var archiveRequest: ArchiveRequest?
+    var filePartsRequest: FilePartsRequest?
+    var fileMetadataRequest: FileMetadataRequest?
+    var filePropertiesRequest: FilePropertiesRequest?
+    var showOperationHistory = false
+    var showUserCommands = false
+    var operationHistory = OperationLog.load()
+    var undoRename: RenameUndo?
     var batchRenameRequest: BatchRenameRequest?
     var showServers = false
     var showRemoteEdits = false
@@ -478,9 +495,14 @@ final class CommanderModel {
             }
             return
         }
+        edit(using: preferences.editorPath)
+    }
+
+    func edit(using path: String) {
+        guard tab.remote == nil else { return }
         let files = selected.filter { !$0.isDirectory }.map(\.url)
         guard !files.isEmpty else { message = "Vyberte soubor k úpravě."; return }
-        let editor = URL(fileURLWithPath: preferences.editorPath)
+        let editor = URL(fileURLWithPath: path)
         NSWorkspace.shared.open(files, withApplicationAt: editor, configuration: .init()) { _, error in
             if let error { Task { @MainActor in self.alertMessage = error.localizedDescription } }
         }
@@ -521,11 +543,13 @@ final class CommanderModel {
             refreshAll()
             switch result {
             case .success(let report):
+                recordOperation(title, report: report)
                 message = "\(title): hotovo (\(report.completed.count))"
                 if !report.failures.isEmpty {
                     alertMessage = "Dokončeno: \(report.completed.count). Chyby: \(report.failures.count).\n\n" + report.failures.joined(separator: "\n")
                 }
             case .failure(let error):
+                recordOperation(title, summary: "Chyba", details: [error.localizedDescription])
                 message = "Operace selhala"
                 alertMessage = error.localizedDescription
             }
@@ -607,10 +631,7 @@ final class CommanderModel {
             }
             return
         }
-        run("Přejmenování") {
-            try FileOperations.rename(item.url, to: name)
-            var report = OperationReport(); report.completed = [item.url]; return report
-        }
+        renameWithUndo(item.url, to: name)
     }
 
     func trash() {
@@ -627,9 +648,16 @@ final class CommanderModel {
     }
 
     var canPackArchives: Bool { !busy && tab.remote == nil && other.current.remote == nil && !selected.isEmpty }
-    var canUnpackArchive: Bool {
-        canPackArchives && selected.count == 1 && selected.contains {
-            !$0.isDirectory && !$0.isSymbolicLink && ArchiveFormat(fileName: $0.name) != nil
+    var selectedArchive: FileEntry? {
+        guard !busy, tab.remote == nil, selected.count == 1, let item = selected.first,
+              !item.isDirectory, !item.isSymbolicLink, ArchiveFormat(fileName: item.name) != nil else { return nil }
+        return item
+    }
+    var canUnpackArchive: Bool { selectedArchive != nil && other.current.remote == nil }
+
+    func browseArchive() {
+        if let item = selectedArchive {
+            archiveRequest = ArchiveRequest(source: item.url, destination: other.current.remote == nil ? other.current.directory : nil)
         }
     }
 
@@ -644,26 +672,29 @@ final class CommanderModel {
         alert.addButton(withTitle: "Zabalit")
         alert.addButton(withTitle: "Zrušit")
         let field = NSTextField(string: suggestion)
-        field.frame = NSRect(x: 0, y: 33, width: 420, height: 24)
+        field.frame = NSRect(x: 0, y: 65, width: 420, height: 24)
         field.setAccessibilityLabel("Název archivu")
-        let formats = NSPopUpButton(frame: NSRect(x: 118, y: 0, width: 172, height: 26), pullsDown: false)
+        let formats = NSPopUpButton(frame: NSRect(x: 118, y: 32, width: 172, height: 26), pullsDown: false)
         formats.addItems(withTitles: ArchiveFormat.writable.map(\.title))
         formats.setAccessibilityLabel("Formát archivu")
         let label = NSTextField(labelWithString: "Formát archivu")
-        label.frame = NSRect(x: 0, y: 4, width: 112, height: 18)
-        let controls = NSView(frame: NSRect(x: 0, y: 0, width: 420, height: 57))
-        for control in [field, label, formats] { controls.addSubview(control) }
+        label.frame = NSRect(x: 0, y: 36, width: 112, height: 18)
+        let password = archivePasswordField("Volitelné heslo pro ZIP (AES-256)")
+        let controls = NSView(frame: NSRect(x: 0, y: 0, width: 420, height: 89))
+        for control in [field, label, formats, password] { controls.addSubview(control) }
         field.nextKeyView = formats
+        formats.nextKeyView = password
         alert.accessoryView = controls
         alert.window.initialFirstResponder = field
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let name = field.stringValue
+        let key = password.stringValue.isEmpty ? nil : password.stringValue
         let format = ArchiveFormat.writable[formats.indexOfSelectedItem]
         run("Vytvoření \(format.title)") {
             try FileOperations.validateName(name)
             let filename = ArchiveFormat(fileName: name) == format ? name : ArchiveFormat.baseName(of: name) + "." + format.fileExtension
             let target = destination.appendingPathComponent(filename)
-            try FileOperations.pack(sources, to: target, format: format)
+            try FileOperations.pack(sources, to: target, format: format, password: key)
             var report = OperationReport(); report.completed = [target]; return report
         }
     }
@@ -672,14 +703,38 @@ final class CommanderModel {
         guard canUnpackArchive, let item = selected.first, let format = ArchiveFormat(fileName: item.name) else { return }
         let destination = other.current.directory
         let suggestion = ArchiveFormat.baseName(of: item.name)
-        guard let name = prompt("Rozbalit \(format.title)", detail: "Nová složka v: \(destination.path)",
-                                initial: suggestion.isEmpty ? "Archiv" : suggestion, action: "Rozbalit") else { return }
+        let alert = NSAlert()
+        alert.messageText = "Rozbalit \(format.title)"
+        alert.informativeText = "Nová složka v: \(destination.path)"
+        alert.addButton(withTitle: "Rozbalit")
+        alert.addButton(withTitle: "Zrušit")
+        let field = NSTextField(string: suggestion.isEmpty ? "Archiv" : suggestion)
+        field.frame = NSRect(x: 0, y: 32, width: 420, height: 24)
+        field.setAccessibilityLabel("Název cílové složky")
+        let password = archivePasswordField("Heslo archivu (volitelné)")
+        let controls = NSView(frame: NSRect(x: 0, y: 0, width: 420, height: 56))
+        controls.addSubview(field)
+        controls.addSubview(password)
+        field.nextKeyView = password
+        alert.accessoryView = controls
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let name = field.stringValue
+        let key = password.stringValue.isEmpty ? nil : password.stringValue
+        let limit = preferences.archiveLimitBytes
         run("Rozbalení \(format.title)") {
             try FileOperations.validateName(name)
             let target = destination.appendingPathComponent(name)
-            try FileOperations.unpack(item.url, to: target)
+            try FileOperations.unpack(item.url, to: target, password: key, maximumBytes: limit)
             var report = OperationReport(); report.completed = [target]; return report
         }
+    }
+
+    private func archivePasswordField(_ label: String) -> NSSecureTextField {
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 420, height: 24))
+        field.placeholderString = label
+        field.setAccessibilityLabel(label)
+        return field
     }
 
     func copyPaths() {
@@ -724,7 +779,10 @@ final class CommanderModel {
         panel.allowedContentTypes = [.application]
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let url = panel.url { preferences.editorPath = url.path }
+        if panel.runModal() == .OK, let url = panel.url {
+            preferences.additionalEditors = Array(Set(preferences.editors + [url.path])).sorted()
+            preferences.editorPath = url.path
+        }
     }
 
     func syncOtherPanel() { openLocation(tab.directory, from: tab, in: other.current) }

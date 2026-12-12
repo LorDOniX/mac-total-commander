@@ -163,13 +163,7 @@ enum ParentTarget { case current, other, both }
                             "Vlastník: \(item.owner ?? "—")", "Skupina: \(item.group ?? "—")"].joined(separator: "\n")
             return
         }
-        do {
-            let attributes = try FileManager.default.attributesOfItem(atPath: item.url.path)
-            let owner = attributes[.ownerAccountName] as? String ?? "—"
-            let group = attributes[.groupOwnerAccountName] as? String ?? "—"
-            let created = (attributes[.creationDate] as? Date).map { DisplayFormat.date($0, iso: preferences.isoDates) } ?? "—"
-            alertMessage = "\(item.name)\n\nCesta: \(item.url.path)\nTyp: \(item.isSymbolicLink ? "Symbolický odkaz" : (item.isDirectory ? "Složka" : "Soubor"))\nVelikost: \(item.isDirectory ? "Spočítat přes View → Calculate size… (⌘⇧I)" : DisplayFormat.size(item.size, exact: true))\nVytvořeno: \(created)\nZměněno: \(DisplayFormat.date(item.modified, iso: preferences.isoDates))\nVlastník: \(owner)\nSkupina: \(group)\nPráva vlastníka: \(item.ownerPermissions)"
-        } catch { alertMessage = error.localizedDescription }
+        filePropertiesRequest = FilePropertiesRequest(file: item)
     }
 
     func addBookmark() {

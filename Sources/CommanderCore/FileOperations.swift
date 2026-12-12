@@ -71,9 +71,10 @@ public enum FileOperations {
         try pack(sources, to: target, format: .zip)
     }
 
-    public static func pack(_ sources: [URL], to target: URL, format: ArchiveFormat) throws {
+    public static func pack(_ sources: [URL], to target: URL, format: ArchiveFormat, password: String? = nil) throws {
         guard ArchiveFormat.writable.contains(format), target.isFileURL,
               sources.allSatisfy(\.isFileURL) else { throw CommanderError.message("Tento formát nebo umístění nelze použít k balení.") }
+        guard password == nil || format == .zip else { throw CommanderError.message("Šifrovaný archiv lze vytvořit ve formátu ZIP.") }
         guard let parent = sources.first?.deletingLastPathComponent() else {
             throw CommanderError.message("Nejprve vyberte položky k zabalení.")
         }
@@ -92,7 +93,9 @@ public enum FileOperations {
         defer { try? fm.removeItem(at: staging) }
         let output = staging.appendingPathComponent("content." + format.fileExtension)
         let names = sources.map { "./" + $0.lastPathComponent }
-        if format == .zip {
+        if let password {
+            try EncryptedZip.pack(sources, to: output, password: password)
+        } else if format == .zip {
             _ = try run("/usr/bin/zip", arguments: ["-q", "-r", "-y", output.path] + names, in: parent)
         } else {
             _ = try run("/usr/bin/tar", arguments: ["-c", "--no-mac-metadata"] + format.tarOptions + ["-f", output.path] + names, in: parent)
@@ -114,14 +117,45 @@ public enum FileOperations {
         try unpack(archive, to: target)
     }
 
-    public static func unpack(_ archive: URL, to target: URL) throws {
+    public static func unpack(_ archive: URL, to target: URL, password: String? = nil, maximumBytes: Int64? = nil) throws {
         guard archive.isFileURL, target.isFileURL else { throw CommanderError.message("Archiv i cíl musí být místní.") }
         try requireAvailable(target)
         let staging = try createArchiveStaging(beside: target)
         defer { try? fm.removeItem(at: staging) }
         let output = staging.appendingPathComponent("content")
         try fm.createDirectory(at: output, withIntermediateDirectories: false)
-        try ArchiveExtractor.extract(archive, to: output)
+        try ArchiveExtractor.extract(archive, to: output, password: password, maximumBytes: maximumBytes)
+        try publishArchive(output, to: target)
+    }
+
+    public static func archiveMembers(_ archive: URL, password: String? = nil) throws -> [ArchiveMember] {
+        var members: [ArchiveMember] = []
+        try ArchiveExtractor.scan(archive, password: password) { member, _, _ in
+            guard members.count < 100_000 else { throw CommanderError.message("Náhled archivu podporuje nejvýše 100 000 položek.") }
+            members.append(member)
+            return true
+        }
+        return members
+    }
+
+    public static func extractArchiveMember(_ member: String, from archive: URL, to target: URL,
+                                            password: String? = nil, maximumBytes: Int64? = nil) throws {
+        guard target.isFileURL else { throw CommanderError.message("Cíl musí být místní.") }
+        try requireAvailable(target)
+        let staging = try createArchiveStaging(beside: target)
+        defer { try? fm.removeItem(at: staging) }
+        let output = staging.appendingPathComponent("content")
+        var found = false
+        let limit = ArchiveExtractor.outputLimit(in: staging, maximumBytes: maximumBytes)
+        try ArchiveExtractor.scan(archive, password: password) { entry, pointer, reader in
+            if entry.path == member, !entry.isDirectory {
+                _ = try ArchiveExtractor.read(entry, entry: pointer, reader: reader, to: output, limit: limit)
+                found = true
+            }
+            // Validate the rest of the archive too, including ambiguous duplicate names.
+            return true
+        }
+        guard found else { throw CommanderError.message("Soubor se v archivu nenašel.") }
         try publishArchive(output, to: target)
     }
 

@@ -309,3 +309,12 @@ Ověřeno na macOS 27.2. Prošlo všech 101 automatických testů a kontrola pod
 - **Velikosti a seznam.** Sloupec Velikost složky se po zápisu 16 bajtů do potomka změnil z 32 na 48 bajtů. V adresáři s 50 000 soubory fungoval výběr šipkou i zobrazení posledního řádku klávesou End.
 - **Přetažení.** Integrační test ověřil předání souborových URL a kopii do vybrané podsložky. Automatizace myši v aplikaci nepotvrdila puštění ikony až do cíle.
 - **Prostředí.** Na testovacím Macu nebyl připojený fyzický externí disk ani svazek SMB, NFS či WebDAV. Prošlo všech 105 automatických testů na macOS 27.2.1.
+
+## Pokročilé nástroje — 12. prosince 2026
+
+Na macOS 27.2.1 prošlo 109 automatických testů. Sestavená aplikace prošla kontrolou podpisu.
+
+- **Synchronizace.** Obousměrný náhled zobrazuje soubory chybějící na obou stranách a u rozdílného obsahu výchozí volbu Přeskočit. Aplikace zkopírovala tři položky včetně obou směrů. Testy ověřily výslovně povolené nahrazení i odmítnutí cíle změněného od náhledu.
+- **Archivy.** V aplikaci vznikl ZIP s heslem. Prohlížeč zobrazil podsložku a rozbalil jeden její soubor do druhého panelu. Test ověřil odmítnutí špatného hesla a překročeného limitu i shodu celého rozbaleného obsahu. [Rozhraní libarchive](https://raw.githubusercontent.com/libarchive/libarchive/v3.7.4/libarchive/archive.h)
+- **Části a metadata.** Rozdělení vytvořilo dvě části a manifest. Spojený obsah byl bajtově shodný. Test poškozené části potvrdil úklid nezveřejněného výsledku. V aplikaci bylo změněno oprávnění na 0640 a ověřeno vrácení názvu. Test ověřil nastavení dat vytvoření, změny i přístupu.
+- **Hledání a příkazy.** Spotlight v systémové složce vrátil `TextEdit.app`. Dotaz šlo uložit a znovu načíst. Příkaz s argumentem `%folder%` vypsal cestu aktivního panelu a skončil s kódem 0. [Syntaxe dotazů Spotlightu](https://developer.apple.com/library/archive/documentation/Carbon/Conceptual/SpotlightQuery/Concepts/QueryFormat.html)

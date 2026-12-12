@@ -25,14 +25,15 @@ Konkrétní neaktivní položky horních nabídek a jejich další plán jsou v 
 
 - **Hotovo v základní podobě:** kontrolní součty SHA-256/SHA-512 vybraných souborů, streamování, průběh, zastavení, porovnání jednoho souboru s vloženým součtem a export úplných výsledků pro `shasum`, načtení a hromadné ověření manifestu. U kopírování přes F5 lze zapnout ověření obsahu a struktury před zveřejněním cíle.
 - **Hotovo v základní podobě:** Mark → Compare folders porovná údaje nebo bajty běžných souborů a umožní vybrat viditelné rozdíly v panelech. Volitelně projde páry podsložek a ukáže relativní cesty. Náhled vybrané dvojice textových souborů v UTF-8 ukáže změny po řádcích.
-- Jednosměrná a obousměrná synchronizace s náhledem a explicitním řešením konfliktů.
+- **Hotovo pro místní panely:** jednosměrná i obousměrná synchronizace s náhledem obsahu, výběrem verze u rozdílných souborů a kontrolou změn od náhledu. Přidává kopie chybějících položek a nahrazuje výslovně vybrané běžné soubory.
 - **Hotovo:** hromadné přejmenování s maskami, čítačem, regulárními výrazy, náhledem a kontrolou kolizí. Při chybě během dávky se aplikace pokusí vrátit přesunuté položky na původní názvy.
 - **Hotovo:** plochý výpis souborů z aktuálního tabu a všech jeho podsložek se sloupcem relativní cesty a sledováním změn.
-- **Částečně hotovo:** rekurzivní hledání podle části názvu nebo masky, typu položky, rozsahu velikosti a data změny. Hledání podle obsahu podporuje doslovný text v UTF-8 a ukazuje první odpovídající řádek. Zbývá Spotlight a uložené dotazy.
-- **Hotovo:** balení a rozbalení ZIP, 7z a TAR včetně GZIP, BZIP2 a XZ, rozbalení RAR, kontrola cest a dostupného místa. Archivy jako virtuální složky, šifrování a uživatelsky nastavitelný limit rozbaleného objemu jsou další rozšíření.
-- Vlastnosti souborů: oprávnění, vlastník, extended attributes, tagy, symbolické odkazy a aliasy.
-- **Hotovo:** rozbalovací strom místních a vzdálených složek v tabu a integrovaný terminál v aktuální místní složce. Uživatelské příkazy a více profilů editorů zůstávají v plánu.
-- Podrobné logy operací, aplikační undo tam, kde lze spolehlivě zachovat původní data.
+- **Částečně hotovo:** rekurzivní hledání podle části názvu nebo masky, typu položky, rozsahu velikosti a data změny. Hledání podle obsahu podporuje doslovný text v UTF-8 a ukazuje první odpovídající řádek. Dotazy lze uložit. Spotlight umožňuje hledat podle části názvu a kombinovat druh položky, velikost a datum.
+- **Hotovo:** balení a rozbalení ZIP, 7z a TAR včetně GZIP, BZIP2 a XZ, rozbalení RAR, kontrola cest a dostupného místa. Procházení virtuálních složek a rozbalení jednotlivých souborů funguje v samostatném prohlížeči. ZIP podporuje tvorbu s AES-256 a rozbalení s heslem. Limit rozbaleného objemu je nastavitelný.
+- **Hotovo v základní podobě:** vlastnosti zobrazují POSIX oprávnění, vlastníka, skupinu, data, názvy rozšířených atributů, tagy, symbolické odkazy a aliasy. Dávkově lze měnit POSIX práva a tři druhy data. Úprava ACL, tagů a rozšířených atributů je další rozšíření.
+- **Hotovo:** dělení souborů a spojení z manifestu s ověřením SHA-256 a úklidem nedokončeného výsledku.
+- **Hotovo:** rozbalovací strom místních a vzdálených složek v tabu a integrovaný terminál v aktuální místní složce. Uložené příkazy lze spouštět ve zvolené složce s argumenty a zachytit jejich výstup. Editor má uložené profily a zvolenou výchozí aplikaci.
+- **Hotovo v základní podobě:** historie až 100 zaznamenaných operací přetrvává po restartu. Vrácení posledního místního přejmenování kontroluje identitu položky a volné jméno. Vrácení dalších typů operací zůstává otevřené.
 
 ## Fáze 4 — vzdálené zdroje a rozšíření
 

@@ -57,6 +57,12 @@ struct CommanderCommands: Commands {
         Menu("Open with…") {
             Button("Default application") { model.openNatively() }
             Button("Configured editor") { model.edit() }.disabled(!model.selected.contains { !$0.isDirectory })
+            if model.tab.remote == nil {
+                ForEach(model.preferences.editors.filter { $0 != model.preferences.editorPath }, id: \.self) { path in
+                    Button(URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent) { model.edit(using: path) }
+                        .disabled(!model.selected.contains { !$0.isDirectory })
+                }
+            }
             Button("Choose application…") { model.openWithChosenApplication() }
         }.disabled(model.selected.isEmpty)
         Button("Open in new tab") { model.openSelectedFolder(inNewTab: true) }.keyboardShortcut(.return).disabled(!model.hasSelectedFolder)
@@ -68,21 +74,24 @@ struct CommanderCommands: Commands {
         Button(model.terminalVisible ? "Hide Terminal" : "Show Terminal") { model.toggleTerminal() }
             .keyboardShortcut("t", modifiers: [.command, .option]).disabled(!model.canToggleTerminal)
         Button("Pack files…") { model.packArchive() }.keyboardShortcut("i").disabled(!model.canPackArchives)
+        Button("Browse archive…") { model.browseArchive() }.disabled(model.selectedArchive == nil)
         Button("Unpack files…") { model.unpackArchive() }.keyboardShortcut("p").disabled(!model.canUnpackArchive)
         PlannedMenuItem("Send by email…")
         Button("Batch rename…") { model.showBatchRename() }
             .keyboardShortcut(KeyEquivalent("\u{F709}"), modifiers: [.option])
             .disabled(model.busy || model.selected.isEmpty)
-        PlannedMenuItem("Split…")
-        PlannedMenuItem("Combine…")
+        Button("Split…") { model.splitFile() }
+            .disabled(!model.canUseFileParts || model.selected.count != 1 || model.selected.first?.isDirectory == true)
+        Button("Combine…") { model.combineFiles() }.disabled(!model.canUseFileParts)
         Divider()
         Button("Properties") { model.showProperties() }.keyboardShortcut(.return, modifiers: [.option]).disabled(model.selected.count != 1)
         Button("Calculate checksum…") { model.calculateChecksum() }.disabled(!model.canCalculateChecksum)
         Button("Verify checksum manifest…") { model.chooseChecksumManifest() }.disabled(model.busy || model.manifestRequest != nil)
-        PlannedMenuItem("Change permissions…")
-        PlannedMenuItem("Change date…")
+        Button("Change permissions…") { model.changeMetadata(.permissions) }.disabled(!model.canChangeFileMetadata)
+        Button("Change date…") { model.changeMetadata(.dates) }.disabled(!model.canChangeFileMetadata)
         Divider()
         Menu("File operations") {
+            Button("Undo last rename") { model.undoLastRename() }.disabled(model.busy || model.undoRename == nil)
             Button(model.preferences.menuLabel("Preview", for: .preview)) { model.preview() }.disabled(model.selected.isEmpty)
             Button(model.preferences.menuLabel("Edit", for: .edit)) { model.edit() }.disabled(!model.selected.contains { !$0.isDirectory })
             Button(model.preferences.menuLabel("Rename…", for: .rename)) { model.rename() }.keyboardShortcut("r").disabled(model.busy || model.selected.count != 1)
@@ -91,6 +100,8 @@ struct CommanderCommands: Commands {
             Button(model.preferences.menuLabel("Move to Trash…", for: .trash)) { model.trash() }.keyboardShortcut(.delete).disabled(model.busy || model.selected.isEmpty)
             Button(model.preferences.menuLabel("Refresh", for: .refresh)) { model.refreshAll() }.keyboardShortcut("r", modifiers: [.command, .shift])
         }
+        Button("Operation history…") { model.showOperationHistory = true }
+        Button("User commands…") { model.showUserCommands = true }.disabled(model.busy || model.tab.remote != nil)
         Menu("Transfer queue") {
             Button("Open transfer manager") { openWindow(id: "transfer-queue") }
                 .keyboardShortcut("j", modifiers: [.command, .shift])
@@ -125,6 +136,7 @@ struct CommanderCommands: Commands {
         Button("Paste file(s)") { model.pasteFiles() }.keyboardShortcut("v").disabled(!model.canAddTransfer)
         Divider()
         Button("Compare folders") { model.compareFolders() }.disabled(!model.canCompareFolders)
+        Button("Synchronize folders…") { model.showFolderSync = true }.disabled(!model.canCompareFolders)
         Button("Merge folders…") { model.mergeFolders() }.disabled(!model.canMergeFolders)
     }
 

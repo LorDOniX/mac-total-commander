@@ -89,8 +89,19 @@ struct CommanderView: View {
         .sheet(isPresented: $model.showBookmarks) { BookmarksEditor(model: model) }
         .sheet(item: $model.sizeRequest) { request in FolderSizeView(roots: request.roots) }
         .sheet(item: $model.checksumRequest) { request in ChecksumView(urls: request.urls) }
+        .sheet(item: $model.archiveRequest) { request in ArchiveBrowserView(model: model, request: request) }
+        .sheet(item: $model.filePartsRequest) { request in FilePartsView(model: model, request: request) }
+        .sheet(item: $model.fileMetadataRequest) { request in FileMetadataView(model: model, request: request) }
+        .sheet(item: $model.filePropertiesRequest) { request in FilePropertiesView(request: request) }
+        .sheet(isPresented: $model.showOperationHistory) { OperationLogView(entries: model.operationHistory) }
+        .sheet(isPresented: $model.showUserCommands) {
+            UserCommandsView(model: model, directory: model.tab.directory, files: model.selected.map(\.url))
+        }
         .sheet(item: $model.manifestRequest) { request in ManifestView(url: request.url) }
         .sheet(item: $model.comparisonRequest) { request in FolderComparisonView(model: model, request: request) }
+        .sheet(isPresented: $model.showFolderSync) {
+            FolderSyncView(model: model, left: model.left.current.directory, right: model.right.current.directory)
+        }
         .sheet(item: $model.mergeRequest) { request in FolderMergeView(model: model, request: request) }
         .sheet(isPresented: $model.showCommandBarEditor) { CommandBarEditor(preferences: model.preferences) }
         .sheet(item: $model.batchRenameRequest) { request in BatchRenameView(model: model, request: request) }

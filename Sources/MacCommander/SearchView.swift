@@ -19,12 +19,26 @@ struct SearchView: View {
     @State private var endDate = Date()
     @State private var content = ""
     @State private var contentCaseSensitive = false
+    @State private var useSpotlight = false
+    @State private var saveSearch = false
+    @State private var searchName = ""
+    @AppStorage("savedSearches") private var savedData = Data()
     @State private var results: [FileEntry] = []
     @State private var textMatches: [URL: SearchReport.TextMatch] = [:]
     @State private var task: Task<SearchReport, Error>?
     @State private var generation = UUID()
     @State private var searching = false
     @State private var status = "Hledání prochází i podsložky."
+
+    private struct SavedSearch: Identifiable, Codable {
+        let id: UUID
+        let title: String
+        let criteria: SearchCriteria
+        let showHidden: Bool
+        let spotlight: Bool
+    }
+
+    private var saved: [SavedSearch] { (try? JSONDecoder().decode([SavedSearch].self, from: savedData)) ?? [] }
 
     private enum SizeUnit: Int64, CaseIterable {
         case bytes = 1, kib = 1_024, mib = 1_048_576, gib = 1_073_741_824
@@ -45,7 +59,8 @@ struct SearchView: View {
     }
 
     private var canSearch: Bool {
-        hasFilters || !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasName = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return useSpotlight ? hasName && content.isEmpty && nameMode == .contains : hasFilters || hasName
     }
 
     var body: some View {
@@ -70,6 +85,20 @@ struct SearchView: View {
             DisclosureGroup(hasFilters || nameMode == .mask ? "Rozšířené filtry (aktivní)" : "Rozšířené filtry", isExpanded: $showFilters) {
                 filters.padding(.top, 8).disabled(searching)
             }
+            HStack {
+                Toggle("Použít Spotlight", isOn: $useSpotlight).disabled(searching)
+                    .help("Hledá část názvu v indexovaných místech. Podporuje typ, velikost a datum.")
+                Spacer()
+                Menu("Uložené dotazy") {
+                    Button("Uložit aktuální dotaz…") { searchName = query; saveSearch = true }.disabled(!canSearch)
+                    ForEach(saved) { search in
+                        Menu(search.title) {
+                            Button("Načíst do formuláře") { load(search) }
+                            Button("Odebrat", role: .destructive) { persist(saved.filter { $0.id != search.id }) }
+                        }
+                    }
+                }.fixedSize().disabled(searching)
+            }
             List(results) { item in
                 HStack(spacing: 10) {
                     FileIcon(item: item, size: 24)
@@ -92,6 +121,11 @@ struct SearchView: View {
             }
         }
         .padding(22).frame(width: 780, height: 560)
+        .alert("Uložit dotaz", isPresented: $saveSearch) {
+            TextField("Název dotazu", text: $searchName)
+            Button("Uložit") { storeSearch() }
+            Button("Zrušit", role: .cancel) {}
+        }
         .onDisappear { stopSearch() }
     }
 
@@ -182,9 +216,10 @@ struct SearchView: View {
         textMatches = [:]
         searching = true
         status = "Prohledávání…"
-        let searchRoot = root, hidden = includeHidden
+        let searchRoot = root, hidden = includeHidden, spotlight = useSpotlight
         let worker = Task.detached(priority: .userInitiated) {
-            try SearchService.search(in: searchRoot, criteria: criteria, showHidden: hidden)
+            if spotlight { return try SearchService.spotlight(in: searchRoot, criteria: criteria, showHidden: hidden) }
+            return try SearchService.search(in: searchRoot, criteria: criteria, showHidden: hidden)
         }
         task = worker
         Task { @MainActor in
@@ -193,7 +228,7 @@ struct SearchView: View {
                 guard generation == token else { return }
                 results = DirectoryReader.sorted(report.matches, by: .name, ascending: true)
                 textMatches = report.textMatches
-                status = "Nalezeno: \(results.count)" + (report.reachedLimit ? " · Dosažen limit 2 000, upřesněte filtry." : "") +
+                status = (spotlight ? "Spotlight · " : "") + "Nalezeno: \(results.count)" + (report.reachedLimit ? " · Dosažen limit 2 000, upřesněte filtry." : "") +
                     (report.skippedDirectories > 0 ? " · Nepřístupné položky: \(report.skippedDirectories)" : "") +
                     (report.skippedContents > 0 ? " · Vynecháno kvůli formátu nebo velikosti nad 8 MiB: \(report.skippedContents)" : "")
             } catch {
@@ -203,6 +238,41 @@ struct SearchView: View {
             searching = false
             task = nil
         }
+    }
+
+    private func persist(_ searches: [SavedSearch]) {
+        if let data = try? JSONEncoder().encode(searches) { savedData = data }
+    }
+
+    private func storeSearch() {
+        let title = searchName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        do {
+            let search = SavedSearch(id: UUID(), title: title, criteria: try makeCriteria(), showHidden: includeHidden, spotlight: useSpotlight)
+            persist(saved.filter { $0.title != title } + [search])
+        } catch { status = error.localizedDescription }
+    }
+
+    private func load(_ search: SavedSearch) {
+        let criteria = search.criteria
+        query = criteria.name
+        nameMode = criteria.nameMode
+        kind = criteria.kind
+        minimumSize = criteria.minimumBytes.map { String($0) } ?? ""
+        maximumSize = criteria.maximumBytes.map { String($0) } ?? ""
+        unit = .bytes
+        hasStartDate = criteria.modifiedOnOrAfter != nil
+        if let first = criteria.modifiedOnOrAfter { startDate = first }
+        hasEndDate = criteria.modifiedBefore != nil
+        if let last = criteria.modifiedBefore { endDate = Calendar.current.date(byAdding: .day, value: -1, to: last) ?? last }
+        content = criteria.content
+        contentCaseSensitive = criteria.contentCaseSensitive
+        includeHidden = search.showHidden
+        useSpotlight = search.spotlight
+        showFilters = hasFilters || nameMode == .mask
+        results = []
+        textMatches = [:]
+        status = "Načten dotaz \(search.title)"
     }
 
     private func stopSearch() {

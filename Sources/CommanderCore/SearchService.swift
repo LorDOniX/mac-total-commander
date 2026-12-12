@@ -13,9 +13,9 @@ public struct SearchReport: Sendable {
     public fileprivate(set) var skippedContents = 0
 }
 
-public struct SearchCriteria: Sendable {
-    public enum NameMode: String, CaseIterable, Sendable { case contains, mask }
-    public enum Kind: String, CaseIterable, Sendable { case any, files, directories, links }
+public struct SearchCriteria: Codable, Sendable {
+    public enum NameMode: String, CaseIterable, Codable, Sendable { case contains, mask }
+    public enum Kind: String, CaseIterable, Codable, Sendable { case any, files, directories, links }
 
     public var name: String
     public var nameMode: NameMode = .contains
@@ -133,6 +133,52 @@ public enum SearchService {
         try Task.checkCancellation()
         return SearchReport(matches: matches, skippedDirectories: skipped, reachedLimit: matches.count >= limit,
                             textMatches: textMatches, skippedContents: skippedContents)
+    }
+
+    public static func spotlight(in root: URL, criteria: SearchCriteria, showHidden: Bool, limit: Int = 2000) throws -> SearchReport {
+        try criteria.validate()
+        guard RegularFile.validURL(root), criteria.hasName, criteria.nameMode == .contains, criteria.content.isEmpty, limit > 0 else {
+            throw CommanderError.message("Spotlight vyžaduje část názvu a podporuje filtry typu, velikosti a data.")
+        }
+        try Task.checkCancellation()
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind")
+        process.arguments = ["-0", "-onlyin", root.path, "-name", criteria.name]
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        defer { if process.isRunning { process.terminate(); process.waitUntilExit() } }
+        var buffer = Data()
+        var matches: [FileEntry] = []
+        var seen = Set<URL>()
+        let scope = root.resolvingSymlinksInPath().path
+        let prefix = scope == "/" ? "/" : scope + "/"
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey]
+        while let block = try output.fileHandleForReading.read(upToCount: 65_536), !block.isEmpty {
+            try Task.checkCancellation()
+            buffer.append(block)
+            var start = buffer.startIndex
+            while let separator = buffer[start...].firstIndex(of: 0) {
+                try Task.checkCancellation()
+                let path = String(bytes: buffer[start..<separator], encoding: .utf8)
+                start = buffer.index(after: separator)
+                guard let path, path.hasPrefix("/"), path != scope, path.hasPrefix(prefix) else { continue }
+                let relative = path.dropFirst(prefix.count)
+                let url = URL(fileURLWithPath: path)
+                guard (showHidden || !relative.split(separator: "/").contains(where: { $0.hasPrefix(".") })),
+                      url.lastPathComponent.localizedStandardContains(criteria.name),
+                      let values = try? url.resourceValues(forKeys: keys), criteria.matches(values),
+                      let entry = try? FileEntry(url: url), seen.insert(url).inserted else { continue }
+                matches.append(entry)
+                if matches.count == limit { return SearchReport(matches: matches, skippedDirectories: 0, reachedLimit: true) }
+            }
+            buffer.removeSubrange(..<start)
+            guard buffer.count <= 65_536 else { throw CommanderError.message("Spotlight vrátil neplatnou cestu.") }
+        }
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw CommanderError.message("Spotlight nemohl složku prohledat.") }
+        return SearchReport(matches: matches, skippedDirectories: 0, reachedLimit: false)
     }
 
     private static func textContents(_ url: URL) throws -> String? {

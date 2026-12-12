@@ -131,6 +131,7 @@ typealias TransferExecutor = @Sendable (
             refreshAll()
             let finished = FinishedTransfer(job: job, report: report)
             rememberTransfer(finished)
+            recordOperation(job.title, report: report)
             message = finished.summary
             // A merge preview can enqueue several directory branches at once.
             if report.cancelled, job.mergeDestination != nil, !transferQueue.isEmpty {

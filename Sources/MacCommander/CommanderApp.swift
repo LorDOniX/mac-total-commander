@@ -65,13 +65,24 @@ struct PreferencesView: View {
             Toggle("Datum ve formátu RRRR-MM-DD HH:mm", isOn: $preferences.isoDates)
             LabeledContent("Editor pro F4") {
                 VStack(alignment: .trailing) {
-                    Text(URL(fileURLWithPath: preferences.editorPath).lastPathComponent)
-                    Button("Vybrat aplikaci…", action: chooseEditor)
+                    Picker("Výchozí editor", selection: $preferences.editorPath) {
+                        ForEach(preferences.editors, id: \.self) { path in
+                            Text(URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent).tag(path)
+                        }
+                    }.labelsHidden()
+                    Button("Přidat aplikaci…", action: chooseEditor)
+                    Button("Odebrat aktuální profil") {
+                        let current = preferences.editorPath
+                        let remaining = preferences.additionalEditors.filter { $0 != current }
+                        preferences.additionalEditors = remaining
+                        preferences.editorPath = remaining.first ?? "/System/Applications/TextEdit.app"
+                    }.disabled(preferences.editors.count < 2)
                 }
             }
+            TextField("Limit rozbalení v GiB (0 = volné místo)", value: $preferences.archiveLimitGiB, format: .number)
             Text("Nastavení i otevřené složky se ukládají automaticky.")
                 .font(.caption).foregroundStyle(.secondary)
         }
-        .formStyle(.grouped).frame(width: 490, height: 280)
+        .formStyle(.grouped).frame(width: 490, height: 370)
     }
 }

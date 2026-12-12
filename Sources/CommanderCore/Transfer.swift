@@ -94,7 +94,7 @@ private struct TransferStagingMismatch: LocalizedError {
     var errorDescription: String? { "Dočasná kopie má jiný typ nebo velikost: \(path)" }
 }
 
-private struct TransferFileIdentity: Equatable {
+struct TransferFileIdentity: Equatable, Sendable {
     let device: dev_t
     let inode: ino_t
     let mode: mode_t
@@ -170,6 +170,7 @@ extension FileOperations {
         _ sources: [URL], to directory: URL, kind: TransferKind,
         collision: TransferCollision, verifyCopy: Bool = false, cancellation: TransferCancellation = TransferCancellation(),
         expectedDestination: FolderMergePlan.Destination? = nil,
+        synchronization: FolderSyncPlan.Step? = nil,
         beforeItem: @Sendable (Int, URL) throws -> Void,
         progress: @escaping @Sendable (TransferProgress) -> Void = { _ in }
     ) -> OperationReport {
@@ -306,6 +307,11 @@ extension FileOperations {
                 }
                 func availableTarget() throws -> URL? {
                     replacement = nil
+                    if let synchronization {
+                        try synchronization.check(source: source, target: original)
+                        replacement = synchronization.targetVersion
+                        return original
+                    }
                     while exists(candidate()) {
                         try checkCancellation()
                         if keepBoth { number += 1; continue }
@@ -430,6 +436,7 @@ extension FileOperations {
                 while true {
                     try checkCancellation()
                     try checkDestination()
+                    try synchronization?.check(source: source, target: target)
                     if let replacement {
                         if TransferFileIdentity(target) != replacement {
                             guard let next = try availableTarget() else { report.skipped.append(source); break }
