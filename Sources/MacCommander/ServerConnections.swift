@@ -68,7 +68,7 @@ extension CommanderModel {
     }
 
     func storeServer(_ profile: ServerProfile, password: String?) throws {
-        var profiles = serverProfiles
+        var profiles = ServerProfiles.load()
         if let index = profiles.firstIndex(where: { $0.id == profile.id }) { profiles[index] = profile }
         else { profiles.append(profile) }
         if let password { try ServerProfiles.setPassword(password, for: profile.id) }
@@ -255,6 +255,7 @@ struct ServerConnectionsView: View {
             if port == String(old.defaultPort) { port = String(new.defaultPort) }
         }
         .onAppear {
+            model.serverProfiles = ServerProfiles.load()
             if let suggestedProfile {
                 draft = suggestedProfile
                 port = String(suggestedProfile.port)

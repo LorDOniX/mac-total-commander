@@ -24,7 +24,7 @@ struct OperationLog: Identifiable, Codable {
     }
 
     func recordOperation(_ title: String, summary: String, details: [String] = []) {
-        operationHistory = Array(([OperationLog(title: title, summary: summary, details: details)] + operationHistory).prefix(100))
+        operationHistory = Array(([OperationLog(title: title, summary: summary, details: details)] + OperationLog.load()).prefix(100))
         if let data = try? JSONEncoder().encode(operationHistory) { UserDefaults.standard.set(data, forKey: "operationHistory") }
     }
 

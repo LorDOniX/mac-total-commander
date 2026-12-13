@@ -327,3 +327,9 @@ Na macOS 27.2.1 prošlo 115 automatických testů v 25 sadách. Release sestaven
 - **Poskytovatelé.** Test ověřil virtuální složky archivu a výpis, stažení a ochranu před zápisem u zkušebního externího poskytovatele.
 - **SMB a Android.** Testy ověřily validaci adresy SMB a zpracování autorizace zařízení i názvů souborů Androidu. Ověření připojení ke skutečnému sdílení a fyzickému telefonu zůstává otevřené.
 - **Rozhraní, Bonjour a cloud.** Automatizace okna vypršela. Hledání skutečné služby Bonjour a stažení souboru z přihlášeného cloudového účtu zůstávají bez ověření.
+
+## Více oken, e-mail a instalační obraz — 13. prosince 2026
+
+Na macOS 27.2.1 prošlo 118 testů ve 27 sadách se zapnutým testem Bonjour a autentizovaným WebDAV serverem WsgiDAV na Cherootu, oba omezené na tento Mac. Zkušební běh se serverem wsgiref při nahrávání vypršel. Nové testy pokrývají zachování relace samostatného okna, dostupnost e-mailové akce podle výběru a běžící operace a vyhledání dočasně registrované služby WebDAV přes skutečné Bonjour na tomto Macu. Vyřešený profil obsahoval očekávaný port a cestu z TXT záznamu.
+
+Lokální ad hoc sestavení 0.1.1 pro arm64 prošlo kontrolou podpisu a kontrolního součtu DMG. Po připojení obrazu pro čtení byla binárka uvnitř bajtově shodná s produkčním sestavením. Varianta s aktualizacemi se zkompilovala a slinkovala s oficiálním Sparkle 2.10.1. Automatizace živého okna skončila vypršením relace. Přepnutí menu mezi dvěma skutečnými okny, vytvoření konceptu v Mailu, VoiceOver a fyzické přetažení z ikon zůstávají k ověření. Při kontrole nebylo připojeno sdílení SMB ani fyzický externí disk a nástroj ADB nebyl nalezen v podporovaných umístěních. Kořen iCloud Drive existoval, stažení souboru pouze online nebylo ověřeno. Veřejný podpis, notarizace, aktualizace z publikovaného appcastu a test dalších verzí macOS zůstávají otevřené.

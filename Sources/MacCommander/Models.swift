@@ -341,6 +341,7 @@ final class PaneState {
 @MainActor @Observable
 final class CommanderModel {
     @ObservationIgnored weak var mainWindow: NSWindow?
+    @ObservationIgnored weak var queueWindow: NSWindow?
     @ObservationIgnored var folderObservation: FolderObservation?
     var left: PaneState
     var right: PaneState
@@ -393,6 +394,7 @@ final class CommanderModel {
     var showServers = false
     var sourceManager: SourceManager?
     var showRemoteEdits = false
+    var emailComposer: EmailComposer?
     var serverProfiles = ServerProfiles.load()
     var remoteEdits: [RemoteFiles.Edit] = []
     var terminalVisible = false
@@ -411,8 +413,13 @@ final class CommanderModel {
                      leftViews: left.tabs.map(\.presentation), rightViews: right.tabs.map(\.presentation), activeLeft: activeLeft)
     }
 
-    init(queueStore: TransferQueueStore? = nil) {
-        let saved = UserDefaults.standard.data(forKey: "session").flatMap { try? JSONDecoder().decode(SavedSession.self, from: $0) }
+    let windowSlot: Int
+    private var sessionKey: String { Self.sessionKey(windowSlot) }
+    private static func sessionKey(_ slot: Int) -> String { slot == 0 ? "session" : "session.window.\(slot)" }
+
+    init(queueStore: TransferQueueStore? = nil, windowSlot: Int = 0) {
+        self.windowSlot = windowSlot
+        let saved = UserDefaults.standard.data(forKey: Self.sessionKey(windowSlot)).flatMap { try? JSONDecoder().decode(SavedSession.self, from: $0) }
         left = PaneState(paths: saved?.left ?? [])
         right = PaneState(paths: saved?.right ?? [])
         if let saved {
@@ -454,7 +461,7 @@ final class CommanderModel {
     }
 
     func saveSession() {
-        if let data = try? JSONEncoder().encode(session) { UserDefaults.standard.set(data, forKey: "session") }
+        if let data = try? JSONEncoder().encode(session) { UserDefaults.standard.set(data, forKey: sessionKey) }
     }
 
     func refreshAll() {

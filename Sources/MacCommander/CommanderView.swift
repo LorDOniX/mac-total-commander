@@ -50,7 +50,7 @@ struct CommanderView: View {
             keyMonitor = nil
         }
         .onChange(of: model.session) { _, _ in model.saveSession() }
-        .onChange(of: model.transferManagerRequest) { _, _ in openWindow(id: "transfer-queue") }
+        .onChange(of: model.transferManagerRequest) { _, _ in openWindow.showQueue(for: model) }
         .onChange(of: model.alertMessage) { _, value in if value == nil { model.runNextTransfer() } }
         .onChange(of: model.observedDirectories) { _, _ in model.observeFolders() }
         .onChange(of: model.observedRecursiveDirectories) { _, _ in model.observeFolders() }
@@ -240,13 +240,15 @@ struct CommanderView: View {
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
+        guard let owner = model.mainWindow, let window = event.window,
+              window === owner || window.sheetParent === owner || window === model.queueWindow else { return false }
         if NSApp.modalWindow == nil, event.window?.sheets.isEmpty == true,
            let handled = model.terminal?.route(event) { return handled }
         if model.handleTextShortcut(event) { return true }
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         if flags == .command, let conflict = model.transferConflict,
            let window = event.window, window.sheets.isEmpty, NSApp.modalWindow == nil,
-           window === model.mainWindow || window.identifier?.rawValue == "transfer-queue" {
+           window === model.mainWindow || window === model.queueWindow {
             let decision: TransferConflictDecision? = switch event.keyCode {
             case 18: .skip
             case 19: .keepBoth
@@ -285,19 +287,20 @@ struct CommanderView: View {
     }
 }
 
-private struct MainWindowReader: NSViewRepresentable {
+struct MainWindowReader: NSViewRepresentable {
     let model: CommanderModel
+    var queue = false
     func makeNSView(context: Context) -> WindowProbe {
         let view = WindowProbe()
         // representedURL makes AppKit synchronously inspect the folder for its title icon.
         // Keep the title textual so an unavailable location cannot block window creation.
-        view.onAttach = { model.mainWindow = $0 }
+        view.onAttach = { if queue { model.queueWindow = $0 } else { model.mainWindow = $0 } }
         return view
     }
     func updateNSView(_ view: WindowProbe, context: Context) {}
 }
 
-private final class WindowProbe: NSView {
+final class WindowProbe: NSView {
     var onAttach: ((NSWindow?) -> Void)?
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); onAttach?(window) }
 }

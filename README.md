@@ -13,6 +13,13 @@ open "dist/Mac Commander.app"
 
 Výsledná aplikace je lokálně podepsaná (ad hoc), určená pro vlastní použití. Pro veřejnou distribuci bude potřeba Developer ID a notarizace. Balíček lze také otevřít v Xcode přes `Package.swift`. Pro rychlé vývojové spuštění slouží `swift run MacCommander`.
 
+Lokální instalační obraz vytvoří `./scripts/package-dmg.sh --disable-sandbox`. Výsledek v `dist` obsahuje aplikaci a odkaz na Aplikace. Název obrazu uvádí verzi, architekturu a druh podpisu. **File → New window** otevře samostatné panely a frontu. **File → Send by email…** vytvoří koncept s vybranými místními soubory.
+
+Pro veřejnou distribuci spusťte stejný skript s proměnnými `DEVELOPER_ID` (identita Developer ID Application) a `NOTARY_PROFILE` (název profilu pro notarytool). Skript pošle sestavenou aplikaci a následně DMG k notarizaci u Apple, připojí potvrzení a ověří obraz. Hostování zajišťuje vydavatel.
+
+Pro automatické kontroly aktualizací lze do distribuční varianty přidat Sparkle 2. Nastavte `SPARKLE_FRAMEWORK` na absolutní cestu k distribučnímu Sparkle.framework, `UPDATE_FEED_URL` na HTTPS adresu vlastního appcastu a `UPDATE_PUBLIC_KEY` na veřejný klíč EdDSA. Pro každou aktualizaci zvyšte CFBundleVersion, připravte podepsaný appcast nástrojem `generate_appcast` a zveřejněte ho spolu s balíčkem na svém serveru. [Dokumentace Sparkle](https://sparkle-project.org/documentation/)
+
+
 Testy:
 
 ```sh

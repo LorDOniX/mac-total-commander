@@ -238,7 +238,7 @@ struct TransferQueueView: View {
                 Text("\(model.transferQueue.count) čeká\(model.transferQueuePaused ? " · další dávky pozastavené" : "")").fontWeight(.medium)
                 Spacer()
                 if !expanded {
-                    Button("Otevřít frontu") { openWindow(id: "transfer-queue") }
+                    Button("Otevřít frontu") { openWindow.showQueue(for: model) }
                 }
                 if model.transferQueuePaused && model.transferRecovery == nil {
                     Button("Spustit frontu", action: model.resumeTransfers)
@@ -357,7 +357,10 @@ struct TransferManagerView: View {
             HStack {
                 Label("Fronta přenosů", systemImage: "list.bullet.rectangle").font(.title2.bold())
                 Spacer()
-                Button("Souborové panely") { openWindow(id: "commander") }
+                Button("Souborové panely") {
+                    if model.windowSlot == 0 { openWindow(id: "commander") }
+                    else { openWindow(id: "additional-panel", value: model.windowSlot) }
+                }
             }.padding(.horizontal, 12)
             if let job = model.activeTransfer, let progress = model.transferProgress {
                 Text("\(job.sourceTitle) → \(job.destination.path)")
@@ -375,5 +378,6 @@ struct TransferManagerView: View {
         }
         .padding(.vertical, 14)
         .frame(minWidth: 680, minHeight: 360)
+        .background(MainWindowReader(model: model, queue: true))
     }
 }

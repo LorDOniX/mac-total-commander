@@ -8,9 +8,13 @@ export SWIFT_MODULECACHE_PATH="$PWD/.build/module-cache"
 if [[ -z "${(M)@:#--build-system*}" ]] && ! xcrun metal --version >/dev/null 2>&1; then
     set -- --build-system native "$@"
 fi
+if [[ -n "${SPARKLE_FRAMEWORK:-}" ]]; then
+    [[ -d "$SPARKLE_FRAMEWORK" && "${SPARKLE_FRAMEWORK:t}" == Sparkle.framework ]] || exit 2
+    set -- "$@" -Xswiftc -DCOMMANDER_UPDATES -Xswiftc -F -Xswiftc "${SPARKLE_FRAMEWORK:h}" -Xlinker -F -Xlinker "${SPARKLE_FRAMEWORK:h}" -Xlinker -rpath -Xlinker '@executable_path/../Frameworks'
+fi
 swift build -c release --scratch-path .build --cache-path .build/cache --config-path .build/config --security-path .build/security "$@"
 binary_dir=$(swift build -c release --show-bin-path --scratch-path .build --cache-path .build/cache --config-path .build/config --security-path .build/security "$@")
-app_path="$PWD/dist/Mac Commander.app"
+app_path="${COMMANDER_APP_OUTPUT:-$PWD/dist/Mac Commander.app}"
 mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
 
 cp Resources/AppIcon.icns "$app_path/Contents/Resources/AppIcon.icns"
@@ -28,8 +32,8 @@ cat > "$app_path/Contents/Info.plist" <<'PLIST'
   <key>CFBundleDisplayName</key><string>Mac Commander</string>
   <key>CFBundleIconFile</key><string>AppIcon.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
-  <key>CFBundleVersion</key><string>2</string>
+  <key>CFBundleShortVersionString</key><string>0.1.1</string>
+  <key>CFBundleVersion</key><string>3</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
@@ -44,5 +48,18 @@ cat > "$app_path/Contents/Info.plist" <<'PLIST'
   </array>
 </dict></plist>
 PLIST
-codesign --force --sign - "$app_path"
+if [[ -n "${SPARKLE_FRAMEWORK:-}" ]]; then
+    [[ -n "${DEVELOPER_ID:-}" && "${UPDATE_FEED_URL:-}" == https://* && -n "${UPDATE_PUBLIC_KEY:-}" ]] || exit 2
+    mkdir -p "$app_path/Contents/Frameworks"
+    ditto "$SPARKLE_FRAMEWORK" "$app_path/Contents/Frameworks/Sparkle.framework"
+    plutil -insert SUFeedURL -string "$UPDATE_FEED_URL" "$app_path/Contents/Info.plist"
+    plutil -insert SUPublicEDKey -string "$UPDATE_PUBLIC_KEY" "$app_path/Contents/Info.plist"
+    codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID" "$app_path/Contents/Frameworks/Sparkle.framework"
+fi
+if [[ -n "${DEVELOPER_ID:-}" ]]; then
+    codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID" "$app_path"
+else
+    codesign --force --sign - "$app_path"
+fi
+codesign --verify --deep --strict "$app_path"
 print "Vytvořeno: $app_path"

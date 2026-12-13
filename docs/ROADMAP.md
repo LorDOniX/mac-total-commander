@@ -15,11 +15,11 @@ Základní funkce požadované v `prace.md` jsou implementované. Nad rámec zad
 5. **Hotovo:** oblíbená místa, připnuté taby chráněné před zavřením, obnova pohledu a řazení pro každý tab. Oblíbené jsou dostupné v liště i nabídce míst a mají editor přidání/odebrání/pořadí. Navíc Cmd+L, Ctrl+Tab / Ctrl+Shift+Tab a otevření složky v novém tabu či druhém panelu. Přejmenování uživatelských názvů záložek nebo zamknutí cesty tabu zůstává na další rozšíření.
 6. **Hotovo pro souborové akce.** Editor příkazové lišty mění výběr a pořadí tlačítek a umožňuje přiřadit F1–F12. Klávesové přepínání panelů, výběr a přístupné popisy fungují také ve výchozím nastavení.
 7. **Částečně hotovo:** výpočet logických velikostí vybraných položek nebo aktuální složky na požádání (View → Calculate size…, Cmd+Shift+I, kontextové nabídky seznamu i ikon). Přehled nabízí počty souborů/složek/odkazů, zastavení, nový výpočet, kopírování výsledku a označení neúplného součtu při chybách. Skryté soubory a balíčky se počítají, symbolické odkazy se neprocházejí, vnořené svazky se vynechávají. Volitelný sloupec počítá velikosti viditelných místních složek na pozadí a při změnách potomků obnoví výsledky. Seznam recykluje buňky a ikony ukládá do omezené keše. Měření na statisících položek zůstává otevřené.
-8. **Hotovo:** vlastní ikona aplikace. Podepsaná a notarizovaná aplikace, DMG, automatické aktualizace a testování na podporovaných verzích macOS zůstávají v plánu.
+8. **Hotovo:** vlastní ikona aplikace. Distribuční skript připravuje DMG, podporuje podpis Developer ID, notarizaci a volitelný Sparkle. Veřejné vydání, publikování aktualizací a ověření na dalších podporovaných verzích macOS zůstávají otevřené.
 
 Přesun mezi svazky, plný disk a odpojení během kopírování byly ověřeny na dočasném diskovém obrazu. Automatické testy pokrývají také oprávnění a obnovu dávky. Výpadek síťového čtení byl ověřen na místním připojení WebDAV. Ověření na fyzickém externím zařízení a dalších síťových filesystémech zůstává otevřené.
 
-Konkrétní neaktivní položky horních nabídek a jejich další plán jsou v [MENU_PLAN.md](MENU_PLAN.md).
+Členění nabídek včetně samostatných oken a příloh e-mailu popisuje [MENU_PLAN.md](MENU_PLAN.md).
 
 ## Fáze 3 — pokročilé nástroje
 

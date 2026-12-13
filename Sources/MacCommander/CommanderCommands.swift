@@ -2,15 +2,10 @@ import AppKit
 import CommanderCore
 import SwiftUI
 
-/// A disabled placeholder never has side effects or a keyboard shortcut to consume.
-private struct PlannedMenuItem: View {
-    let title: String
-    init(_ title: String) { self.title = title }
-    var body: some View { Button(title) {}.disabled(true).help("Plánovaná funkce – zatím není implementována.") }
-}
-
 struct CommanderCommands: Commands {
-    @Bindable var model: CommanderModel
+    let windows: CommanderWindows
+    @FocusedValue(\.commanderWindow) private var focusedModel
+    private var model: CommanderModel { focusedModel ?? windows.primary }
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
@@ -46,7 +41,7 @@ struct CommanderCommands: Commands {
     }
 
     @ViewBuilder private var fileItems: some View {
-        PlannedMenuItem("New window")
+        Button("New window") { openWindow(id: "additional-panel", value: windows.newSlot()) }
         Button("New tab") { model.active.addTab(showHidden: model.preferences.showHidden) }.keyboardShortcut("t")
         Button("New file…") { model.newItem(directory: false) }.keyboardShortcut("n")
         Button("New folder…") { model.newItem(directory: true) }.keyboardShortcut("n", modifiers: [.command, .shift])
@@ -76,7 +71,7 @@ struct CommanderCommands: Commands {
         Button("Pack files…") { model.packArchive() }.keyboardShortcut("i").disabled(!model.canPackArchives)
         Button("Browse archive…") { model.browseArchive() }.disabled(model.selectedArchive == nil)
         Button("Unpack files…") { model.unpackArchive() }.keyboardShortcut("p").disabled(!model.canUnpackArchive)
-        PlannedMenuItem("Send by email…")
+        Button("Send by email…") { model.composeEmail() }.disabled(!model.canComposeEmail)
         Button("Batch rename…") { model.showBatchRename() }
             .keyboardShortcut(KeyEquivalent("\u{F709}"), modifiers: [.option])
             .disabled(model.busy || model.selected.isEmpty)
@@ -100,11 +95,11 @@ struct CommanderCommands: Commands {
             Button(model.preferences.menuLabel("Move to Trash…", for: .trash)) { model.trash() }.keyboardShortcut(.delete).disabled(model.busy || model.selected.isEmpty)
             Button(model.preferences.menuLabel("Refresh", for: .refresh)) { model.refreshAll() }.keyboardShortcut("r", modifiers: [.command, .shift])
         }
-        Button("Operation history…") { model.showOperationHistory = true }
+        Button("Operation history…") { model.operationHistory = OperationLog.load(); model.showOperationHistory = true }
         Button("User commands…") { model.showUserCommands = true }.disabled(model.busy || model.tab.remote != nil)
         Button("Download cloud files…") { model.downloadCloudFiles() }.disabled(!model.canDownloadCloudFiles)
         Menu("Transfer queue") {
-            Button("Open transfer manager") { openWindow(id: "transfer-queue") }
+            Button("Open transfer manager") { openWindow.showQueue(for: model) }
                 .keyboardShortcut("j", modifiers: [.command, .shift])
             Button(model.transferPausedAt == nil ? "Pause current transfer" : "Resume current transfer") {
                 model.toggleActiveTransferPause()
@@ -145,15 +140,15 @@ struct CommanderCommands: Commands {
         Button("Swap folders") { model.swapPanels() }.keyboardShortcut("u")
         Button("Set same folder") { model.syncOtherPanel() }.keyboardShortcut("=", modifiers: [.command])
         Divider()
-        Toggle("Show folders first", isOn: $model.preferences.foldersFirst)
-        Toggle("Show hidden files", isOn: $model.preferences.showHidden).keyboardShortcut(".", modifiers: [.command, .shift])
-        Toggle("Show parent folder", isOn: $model.preferences.showParent)
+        Toggle("Show folders first", isOn: Bindable(model).preferences.foldersFirst)
+        Toggle("Show hidden files", isOn: Bindable(model).preferences.showHidden).keyboardShortcut(".", modifiers: [.command, .shift])
+        Toggle("Show parent folder", isOn: Bindable(model).preferences.showParent)
         Toggle("Show tree view", isOn: Binding(get: { model.tab.folderTreeVisible }, set: { model.tab.folderTreeVisible = $0 }))
             .keyboardShortcut("j")
         Toggle("Files in subfolders", isOn: Binding(get: { model.tab.recursiveFiles }, set: { enabled in
             if enabled != model.tab.recursiveFiles { model.toggleRecursiveFiles() }
         })).keyboardShortcut("b", modifiers: [.command, .option])
-        Toggle("Single panel view", isOn: $model.singlePanel)
+        Toggle("Single panel view", isOn: Bindable(model).singlePanel)
         Button(model.tab.iconView && !model.tab.recursiveFiles ? "Show list view" : "Show icon view") {
             model.setIconView(!model.tab.iconView || model.tab.recursiveFiles)
         }
@@ -170,13 +165,13 @@ struct CommanderCommands: Commands {
         Menu("Show/Hide columns") {
             Toggle("Name", isOn: .constant(true)).disabled(true)
             columnItem("Size", "size")
-            Toggle("Folder size", isOn: $model.preferences.showFolderSizes)
+            Toggle("Folder size", isOn: Bindable(model).preferences.showFolderSizes)
             columnItem("Date", "modified")
             columnItem("Permissions", "permissions")
-            Toggle("Owner", isOn: $model.preferences.showOwnerColumn)
-            Toggle("Group", isOn: $model.preferences.showGroupColumn)
+            Toggle("Owner", isOn: Bindable(model).preferences.showOwnerColumn)
+            Toggle("Group", isOn: Bindable(model).preferences.showGroupColumn)
         }
-        Toggle("Auto-size columns", isOn: $model.preferences.autoSizeColumns)
+        Toggle("Auto-size columns", isOn: Bindable(model).preferences.autoSizeColumns)
         Button("Calculate size…") { model.calculateSize() }
             .keyboardShortcut("i", modifiers: [.command, .shift]).disabled(model.busy)
         Divider()

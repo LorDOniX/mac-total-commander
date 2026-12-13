@@ -2,7 +2,6 @@
 
 Nabídky **File, Mark, View, Go, Bookmarks** přebírají členění a názvy z dodaných obrázků. Původní souborové operace zůstávají v `File → File operations`, ovládání tabů je v `Window`. Kopírování, vložení a výběr všeho respektují zaměřené textové pole. Dialogy a spodní příkazová lišta zůstávají česky.
 
-Šedé plánované položky jsou zakázaná tlačítka s prázdnou akcí. Nic nespouštějí, nemění data a nemají aktivní klávesovou zkratku. Ostatní položky mohou být dočasně šedé také kvůli výběru (například rozbalení bez vybraného archivu).
 
 ## Základní funkce
 
@@ -41,16 +40,9 @@ Předlohy mají některé zkratky obsazené jinak než dosavadní aplikace. Zach
 | Řadit podle přípony, názvu, velikosti, data, práv, vlastníka a skupiny | Cmd+F3 až Cmd+F9 |
 | Zavřít okno | F10 |
 
-## Neaktivní položky a další práce
+## Okna a e-mail
 
-Odhady níže jsou relativní pracnost, ne časový závazek. Každá položka je v menu přítomná jako neaktivní placeholder.
-
-| Nabídka / položka | Co zbývá | Pracnost |
-| --- | --- | --- |
-| File / New window | Nezávislé modely oken, správná vazba menu na aktivní okno, ukládání více relací. | Střední |
-| File / Send by email… | Systémový editor zprávy s přílohami a chybami poskytovatelů. Odeslání musí provést uživatel. | Střední |
-
-Navazuje [ROADMAP.md](ROADMAP.md). Základní menu nepřidává trvalé mazání, automatické odesílání zpráv ani přepisování existujících cílových souborů.
+**File → New window** otevře samostatnou dvojici panelů s vlastní frontou a uloženými taby. Předvolby jsou společné pro všechna okna. **File → Send by email…** otevře systémový editor zprávy s vybranými místními soubory v příloze. Příjemce doplní a zprávu odešle uživatel.
 
 ## Hledání
 
