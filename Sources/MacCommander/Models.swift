@@ -104,6 +104,8 @@ final class FolderTab: Identifiable {
     var contentsRevision: UUID { entriesRevision }
     @ObservationIgnored private var listingCache: (ListingKey, Listing)?
     var selection: Set<URL> = []
+    private(set) var namePrefix = ""
+    @ObservationIgnored var gridFocused = false
     var query = ""
     var filterVisible = false
     var parentSelected = false
@@ -143,6 +145,46 @@ final class FolderTab: Identifiable {
     }
 
     var visibleEntries: [FileEntry] { listing.entries }
+
+    func endNameSearch() {
+        if !namePrefix.isEmpty { namePrefix = "" }
+    }
+
+    func handleNameSearch(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        guard flags.subtracting(.shift).isEmpty else {
+            endNameSearch()
+            return false
+        }
+        switch event.keyCode {
+        case 53 where flags.isEmpty: // Escape
+            endNameSearch()
+        case 51 where flags.isEmpty && !namePrefix.isEmpty: // Backspace
+            namePrefix.removeLast()
+        default:
+            guard let text = event.characters, !text.isEmpty,
+                  !text.unicodeScalars.contains(where: {
+                      CharacterSet.controlCharacters.contains($0) || (0xF700...0xF8FF).contains($0.value)
+                  }) else {
+                endNameSearch()
+                return false
+            }
+            // Keep the commander's selection shortcuts available before typing a name.
+            if namePrefix.isEmpty && [" ", "+", "-", "*"].contains(text) { return false }
+            namePrefix += text
+        }
+        selectFirstNameMatch()
+        return true
+    }
+
+    private func selectFirstNameMatch() {
+        let match = namePrefix.isEmpty ? nil : visibleEntries.first {
+            $0.name.range(of: namePrefix, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) != nil
+        }
+        parentSelected = false
+        cursorURL = match?.url
+        selection = match.map { [$0.url] } ?? []
+    }
 
     var selectedEntries: [FileEntry] {
         guard !selection.isEmpty else { return [] }
@@ -188,8 +230,10 @@ final class FolderTab: Identifiable {
                 selection = reconciled.selected
                 cursorURL = reconciled.cursor
                 parentSelected = reconciled.parentSelected
+                if !namePrefix.isEmpty { selectFirstNameMatch() }
                 error = nil
             case .failure(let failure):
+                endNameSearch()
                 entries = []
                 recursiveSkipped = 0
                 selection = []
@@ -255,6 +299,7 @@ final class FolderTab: Identifiable {
     }
 
     private func resetListing() {
+        endNameSearch()
         generation = UUID()
         readTask?.cancel()
         readTask = nil

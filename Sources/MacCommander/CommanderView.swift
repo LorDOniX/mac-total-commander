@@ -264,10 +264,14 @@ struct CommanderView: View {
               NSApp.keyWindow?.sheets.isEmpty != false, !model.showSearch, model.previewURL == nil,
               NSApp.modalWindow == nil,
               !(NSApp.keyWindow?.firstResponder is NSTextView) else { return false }
-        guard flags.isEmpty else { return false }
         // Let standard focus navigation and button activation reach the transfer controls.
         if (model.transferConflict != nil || model.transferRecovery != nil),
            [48, 36, 76, 49].contains(event.keyCode) { return false }
+        let tab = model.tab
+        if window.firstResponder is FileListTable || tab.gridFocused {
+            if tab.handleNameSearch(event) { return true }
+        }
+        guard flags.isEmpty else { return false }
         if let key = FileCommand.functionKey(for: event.keyCode),
            let command = FileCommand.allCases.first(where: { model.preferences.functionKey(for: $0) == key }) {
             command.perform(in: model)

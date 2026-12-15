@@ -103,6 +103,13 @@ struct FolderContents<TabBar: View>: View {
         }
         .background(CommanderStyle.chrome)
         .onAppear { path = tab.directory.path }
+        .onDisappear {
+            tab.gridFocused = false
+            tab.endNameSearch()
+        }
+        .onChange(of: isActive) { _, active in if !active { tab.endNameSearch() } }
+        .onChange(of: pathFocused) { _, focused in if focused { tab.endNameSearch() } }
+        .onChange(of: filterFocused) { _, focused in if focused { tab.endNameSearch() } }
         .onChange(of: tab.directory) { _, value in
             path = value.path
             gridAnchor = nil
@@ -199,6 +206,18 @@ struct FolderContents<TabBar: View>: View {
                 }
                 .onExitCommand { path = tab.directory.path; pathFocused = false; model.focusRequest += 1 }
                 .help("Zadejte absolutní cestu, relativní cestu nebo ~ a stiskněte Enter.")
+            if isActive && !tab.namePrefix.isEmpty {
+                HStack(spacing: 5) {
+                    Image(systemName: "magnifyingglass")
+                    Text(verbatim: tab.namePrefix).lineLimit(1).truncationMode(.head)
+                    if tab.selection.isEmpty { Text("Bez shody").foregroundStyle(.secondary) }
+                }
+                .font(.system(size: 12, weight: .medium))
+                .padding(.horizontal, 6).frame(maxWidth: 200, minHeight: 23, alignment: .leading)
+                .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 4))
+                .accessibilityElement(children: .combine)
+                .help("Backspace smaže znak, Esc zruší výběr, Enter otevře položku.")
+            }
             if tab.loading { ProgressView().controlSize(.mini) }
             if !showTabs {
                 Button { activate(); (isLeft ? model.left : model.right).addTab(showHidden: model.preferences.showHidden) } label: { Image(systemName: "plus").font(.system(size: 10)).frame(width: 16, height: 23) }.buttonStyle(.plain).help("Nový tab · ⌘T")
@@ -249,6 +268,8 @@ struct FolderContents<TabBar: View>: View {
                 .overlay { if fileDropTargeted { Rectangle().strokeBorder(CommanderStyle.blue, lineWidth: 3).allowsHitTesting(false) } }
                 .help("Přetažení kopíruje do zvýrazněné složky.")
                 .focusable().focused($filesFocused)
+                .onChange(of: filesFocused, initial: true) { _, focused in tab.gridFocused = focused }
+                .onDisappear { tab.gridFocused = false }
                 .onChange(of: tab.iconView, initial: true) { _, iconView in
                     if iconView && isActive { filesFocused = true }
                 }
@@ -369,6 +390,7 @@ struct FolderContents<TabBar: View>: View {
     }
 
     private func selectGrid(_ url: URL, modifiers: NSEvent.ModifierFlags = []) {
+        tab.endNameSearch()
         if modifiers.contains(.command) {
             if tab.selection.contains(url) { tab.selection.remove(url) } else { tab.selection.insert(url) }
         } else if modifiers.contains(.shift), let anchor = gridAnchor,
@@ -381,6 +403,7 @@ struct FolderContents<TabBar: View>: View {
     }
 
     private func selectGridParent() {
+        tab.endNameSearch()
         tab.selection = []
         tab.cursorURL = nil
         tab.parentSelected = true

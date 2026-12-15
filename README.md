@@ -87,8 +87,10 @@ Skripty ukládají build a cache do `.build`. Pokud Xcode nemá volitelný kompi
 | F8 | Přesun do Koše |
 | F9 | Obnovení panelů |
 | Tab | Přepnutí panelu, mimo textová pole |
+| Psaní v seznamu nebo miniaturách | Vybrat první viditelnou položku podle začátku názvu, bez rozlišení velikosti písmen a diakritiky |
+| Esc v panelu | Smazat napsaný text a zrušit výběr |
 | Enter | Otevření vybrané položky |
-| Backspace | Nadřazená složka |
+| Backspace | Při psaní smazat poslední znak, jinak přejít do nadřazené složky |
 | Cmd+T / Cmd+W | Nový / zavřít tab (poslední tab zůstane) |
 | Ctrl+Tab / Ctrl+Shift+Tab | Další / předchozí tab aktivního panelu |
 | Cmd+L | Zaměřit cestu aktivního panelu a označit ji k přepsání |

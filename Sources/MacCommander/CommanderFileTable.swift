@@ -14,6 +14,7 @@ struct CommanderFileTable: NSViewRepresentable {
     struct Snapshot {
         let listing: FolderTab.Listing
         let selection: Set<URL>
+        let namePrefix: String
         let parentSelected: Bool
         let active: Bool
         let format: Format
@@ -32,6 +33,7 @@ struct CommanderFileTable: NSViewRepresentable {
         @MainActor init(model: CommanderModel, tab: FolderTab, isLeft: Bool) {
             listing = tab.listing
             selection = tab.selection
+            namePrefix = tab.namePrefix
             parentSelected = tab.parentSelected
             active = model.activeLeft == isLeft
             format = Format(exact: model.preferences.exactSizes, iso: model.preferences.isoDates)
@@ -61,6 +63,7 @@ struct CommanderFileTable: NSViewRepresentable {
         table.intercellSpacing = NSSize(width: 4, height: 0)
         table.allowsMultipleSelection = true
         table.allowsEmptySelection = true
+        table.allowsTypeSelect = false
         table.allowsColumnReordering = false
         table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         table.focusRingType = .none
@@ -187,6 +190,12 @@ struct CommanderFileTable: NSViewRepresentable {
         if (!table.isHandlingMouse || changedDirectory) && table.selectedRowIndexes != rows {
             table.selectRowIndexes(rows, byExtendingSelection: false)
         }
+        if !snapshot.namePrefix.isEmpty, let row = rows.first,
+           coordinator.lastPrefix != snapshot.namePrefix || coordinator.lastMatchRow != row {
+            table.scrollRowToVisible(row)
+        }
+        coordinator.lastPrefix = snapshot.namePrefix
+        coordinator.lastMatchRow = rows.first
         let descriptor = NSSortDescriptor(key: snapshot.sort.rawValue, ascending: snapshot.ascending)
         if table.sortDescriptors != [descriptor] { table.sortDescriptors = [descriptor] }
         table.enumerateAvailableRowViews { row, _ in row.isEmphasized = active; row.needsDisplay = true }
@@ -216,6 +225,8 @@ struct CommanderFileTable: NSViewRepresentable {
         let folderSizes = FolderSizeColumn()
         var folderSizesRevision: UUID?
         var updating = false
+        var lastPrefix = ""
+        var lastMatchRow: Int?
         var focusRequest = 0
 
         init(owner: CommanderFileTable) { self.owner = owner; focusRequest = owner.snapshot.focusRequest }
@@ -302,6 +313,7 @@ struct CommanderFileTable: NSViewRepresentable {
         func tableViewSelectionDidChange(_ notification: Notification) {
             guard !updating, let table else { return }
             activate()
+            owner.tab.endNameSearch()
             let urls = Set(table.selectedRowIndexes.compactMap { entry(at: $0)?.url })
             owner.tab.selection = urls
             owner.tab.cursorURL = entry(at: table.selectedRow)?.url
@@ -312,6 +324,7 @@ struct CommanderFileTable: NSViewRepresentable {
             guard !updating, let descriptor = tableView.sortDescriptors.first,
                   let key = descriptor.key, let field = SortField(rawValue: key) else { return }
             activate()
+            owner.tab.endNameSearch()
             owner.tab.sort = field
             owner.tab.ascending = descriptor.ascending
         }
