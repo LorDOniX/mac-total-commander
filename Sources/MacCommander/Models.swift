@@ -17,6 +17,7 @@ final class Preferences {
     var showToolbar: Bool { didSet { defaults.set(showToolbar, forKey: "showToolbar") } }
     var showStatusBar: Bool { didSet { defaults.set(showStatusBar, forKey: "showStatusBar") } }
     var showCommandBar: Bool { didSet { defaults.set(showCommandBar, forKey: "showCommandBar") } }
+    var showCommandLine: Bool { didSet { defaults.set(showCommandLine, forKey: "showCommandLine") } }
     var autoSizeColumns: Bool { didSet { defaults.set(autoSizeColumns, forKey: "autoSizeColumns") } }
     var hiddenColumns: [String] { didSet { defaults.set(hiddenColumns, forKey: "hiddenColumns") } }
     var showOwnerColumn: Bool { didSet { defaults.set(showOwnerColumn, forKey: "showOwnerColumn") } }
@@ -43,6 +44,7 @@ final class Preferences {
         showToolbar = UserDefaults.standard.object(forKey: "showToolbar") as? Bool ?? true
         showStatusBar = UserDefaults.standard.object(forKey: "showStatusBar") as? Bool ?? true
         showCommandBar = UserDefaults.standard.object(forKey: "showCommandBar") as? Bool ?? true
+        showCommandLine = UserDefaults.standard.object(forKey: "showCommandLine") as? Bool ?? true
         autoSizeColumns = UserDefaults.standard.object(forKey: "autoSizeColumns") as? Bool ?? true
         hiddenColumns = UserDefaults.standard.stringArray(forKey: "hiddenColumns") ?? []
         showOwnerColumn = UserDefaults.standard.bool(forKey: "showOwnerColumn")
@@ -587,6 +589,10 @@ final class CommanderModel {
     var terminal: CommanderTerminal?
     var singlePanel = false
     var quickView = false
+    var commandText = ""
+    var commandFocusRequest = 0
+    @ObservationIgnored var commandHistory = CommandHistory()
+    @ObservationIgnored var commandLineFocused = false
     var preferences = Preferences()
     var active: PaneState { activeLeft ? left : right }
     var other: PaneState { activeLeft ? right : left }

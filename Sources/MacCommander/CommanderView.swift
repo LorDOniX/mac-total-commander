@@ -24,6 +24,7 @@ struct CommanderView: View {
                 }
             }
             .padding(.horizontal, 4)
+            if model.preferences.showCommandLine { CommandLineView(model: model) }
             if model.terminalVisible, let terminal = model.terminal {
                 Divider()
                 CommanderTerminalPane(model: model, terminal: terminal).frame(height: 225)
@@ -255,6 +256,13 @@ struct CommanderView: View {
                 return true
             }
         }
+        if model.commandLineFocused, event.window === model.mainWindow, NSApp.modalWindow == nil {
+            if insertIntoCommandLine(event.keyCode, flags: flags) { return true }
+            if flags.isEmpty, event.keyCode == 126 || event.keyCode == 125 {
+                model.browseCommandHistory(event.keyCode == 126 ? -1 : 1)
+                return true
+            }
+        }
         guard model.mainWindow != nil, event.window === model.mainWindow,
               NSApp.keyWindow?.sheets.isEmpty != false, !model.showSearch, model.previewURL == nil,
               NSApp.modalWindow == nil,
@@ -268,7 +276,7 @@ struct CommanderView: View {
         }
         // The number pad slash, or a typed one on keyboards without it.
         if flags.subtracting(.shift).isEmpty, event.characters == "/" { tab.restoreSelection(); return true }
-        if performCommanderShortcut(event.keyCode, flags: flags) { return true }
+        if insertIntoCommandLine(event.keyCode, flags: flags) || performCommanderShortcut(event.keyCode, flags: flags) { return true }
         guard flags.isEmpty else { return false }
         if let key = FileCommand.functionKey(for: event.keyCode),
            let command = FileCommand.allCases.first(where: { model.preferences.functionKey(for: $0) == key }) {
@@ -284,6 +292,16 @@ struct CommanderView: View {
         case 51: model.tab.navigate(model.tab.parentDirectory, showHidden: model.preferences.showHidden)
         case 49: model.toggleMark()
         case 114: model.tab.markAndAdvance()
+        default: return false
+        }
+        return true
+    }
+
+    private func insertIntoCommandLine(_ keyCode: UInt16, flags: NSEvent.ModifierFlags) -> Bool {
+        switch (flags, keyCode) {
+        case (.control, 36), (.control, 76): model.insertIntoCommandLine(.name)
+        case ([.control, .shift], 36), ([.control, .shift], 76): model.insertIntoCommandLine(.path)
+        case (.control, 35): model.insertIntoCommandLine(.folder)
         default: return false
         }
         return true

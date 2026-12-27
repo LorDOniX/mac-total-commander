@@ -182,6 +182,8 @@ struct CommanderCommands: Commands {
         Button(model.preferences.showToolbar ? "Hide toolbar" : "Show toolbar") { model.preferences.showToolbar.toggle() }
         Button(model.preferences.showStatusBar ? "Hide status bar" : "Show status bar") { model.preferences.showStatusBar.toggle() }
         Button(model.preferences.showCommandBar ? "Hide command bar" : "Show command bar") { model.preferences.showCommandBar.toggle() }
+        Button(model.preferences.showCommandLine ? "Hide command line" : "Show command line") { model.preferences.showCommandLine.toggle() }
+        Button("Go to command line") { model.focusCommandLine() }.keyboardShortcut("e")
         Button("Customize command bar…") { model.showCommandBarEditor = true }
     }
 

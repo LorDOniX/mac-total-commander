@@ -1,4 +1,5 @@
 import AppKit
+import CommanderCore
 import SwiftUI
 @preconcurrency import SwiftTerm
 
@@ -7,10 +8,16 @@ final class CommanderTerminal: @preconcurrency LocalProcessTerminalViewDelegate 
     private(set) var directory: String
     private(set) var ended = false
     @ObservationIgnored private var started = false
+    @ObservationIgnored private let shell: String
+    /// A terminal opened by the command line leaves the focus there.
+    @ObservationIgnored var takesFocus = true
     @ObservationIgnored let view = LocalProcessTerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 224))
 
-    init(directory: URL) {
+    init(directory: URL, shell: String? = nil) {
         self.directory = directory.path
+        self.shell = shell ?? ProcessInfo.processInfo.environment["SHELL"].flatMap { path in
+            path.hasPrefix("/") && FileManager.default.isExecutableFile(atPath: path) ? path : nil
+        } ?? "/bin/zsh"
         view.processDelegate = self
         view.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
         view.nativeBackgroundColor = NSColor(red: 0.06, green: 0.085, blue: 0.13, alpha: 1)
@@ -20,16 +27,36 @@ final class CommanderTerminal: @preconcurrency LocalProcessTerminalViewDelegate 
 
     func attach() {
         guard let window = view.window else { return }
-        if !started {
-            started = true
-            let shell = ProcessInfo.processInfo.environment["SHELL"].flatMap { path in
-                path.hasPrefix("/") && FileManager.default.isExecutableFile(atPath: path) ? path : nil
-            } ?? "/bin/zsh"
-            let shellName = (shell as NSString).lastPathComponent
-            view.startProcess(executable: shell, args: [], execName: "-" + shellName, currentDirectory: directory)
-            ended = !view.process.running
+        start()
+        if !ended && takesFocus { window.makeFirstResponder(view) }
+        takesFocus = true
+    }
+
+    private func start() {
+        guard !started else { return }
+        started = true
+        let shellName = (shell as NSString).lastPathComponent
+        view.startProcess(executable: shell, args: [], execName: "-" + shellName, currentDirectory: directory)
+        ended = !view.process.running
+    }
+
+    /// Types the command into the shell, which must be waiting at its prompt.
+    func run(_ command: String, in folder: URL) throws {
+        try ShellText.check(command)
+        try ShellText.check(folder.path)
+        guard DirectoryReader.isAvailable(folder) else { throw CommanderError.message("Složka není dostupná: \(folder.path)") }
+        let line = "cd \(ShellText.quote(folder.path)) && \(command)\r"
+        if started {
+            guard !ended, tcgetpgrp(view.process.childfd) == view.process.shellPid else {
+                throw CommanderError.message("V terminálu běží jiný program. Počkejte na jeho dokončení nebo ho ukončete.")
+            }
+        } else {
+            // Before the shell starts reading, the system keeps at most 1024 bytes of a line.
+            guard line.utf8.count < 1024 else { throw CommanderError.message("Příkaz je příliš dlouhý. Nejprve otevřete terminál.") }
+            start()
+            guard !ended else { throw CommanderError.message("Terminál se nepodařilo spustit.") }
         }
-        if !ended { window.makeFirstResponder(view) }
+        view.send(txt: line)
     }
 
     func stop() { if view.process.running { view.terminate() } }
@@ -108,6 +135,15 @@ extension CommanderModel {
             if terminal == nil || terminal?.ended == true { restartTerminal() }
             else { terminalVisible = true }
         }
+    }
+
+    func runInTerminal(_ command: String) throws {
+        let reused = terminal.flatMap { $0.ended ? nil : $0 }
+        let target = reused ?? CommanderTerminal(directory: tab.directory)
+        try target.run(command, in: tab.directory)
+        if !terminalVisible || reused == nil { target.takesFocus = false }
+        terminal = target
+        terminalVisible = true
     }
 
     func restartTerminal() {
