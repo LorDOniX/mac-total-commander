@@ -16,4 +16,12 @@ struct FileNamePatternTests {
         #expect(try FileNamePattern("*").matches("a\nb.txt"))
         #expect(throws: (any Error).self) { try FileNamePattern(" ; ") }
     }
+
+    @Test func exceptionsFollowTheVerticalBar() throws {
+        let some = try FileNamePattern("w*.*|*.bak;*.tmp")
+        #expect(some.matches("work.txt") && !some.matches("work.BAK") && !some.matches("w.tmp") && !some.matches("other.txt"))
+        let allBut = try FileNamePattern(" |*.bak")
+        #expect(allBut.matches("README") && !allBut.matches("a.bak"))
+        #expect(throws: (any Error).self) { try FileNamePattern("*|") }
+    }
 }

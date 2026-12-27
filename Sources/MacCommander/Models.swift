@@ -60,6 +60,7 @@ final class FolderTab: Identifiable {
         let revision = UUID()
         let entries: [FileEntry]
         let indexByURL: [URL: Int]
+        let totals: Totals
 
         init(entries: [FileEntry]) {
             self.entries = entries
@@ -67,6 +68,19 @@ final class FolderTab: Identifiable {
             indices.reserveCapacity(entries.count)
             for (index, entry) in entries.enumerated() { indices[entry.url] = index }
             indexByURL = indices
+            totals = Totals(entries)
+        }
+    }
+
+    struct Totals: Equatable {
+        var bytes: Int64 = 0
+        var files = 0
+        var folders = 0
+
+        init(_ entries: [FileEntry]) {
+            for entry in entries {
+                if entry.isDirectory { folders += 1 } else { files += 1; bytes += max(0, entry.size) }
+            }
         }
     }
 
@@ -119,6 +133,11 @@ final class FolderTab: Identifiable {
     var contentsRevision: UUID { entriesRevision }
     @ObservationIgnored private var listingCache: (ListingKey, Listing)?
     var selection: Set<URL> = []
+    private(set) var savedSelection: Set<URL> = []
+    /// Sizes counted on request with the space bar; they last until the panel leaves the folder.
+    private(set) var folderSizes: [URL: DirectorySizeReport] = [:]
+    private(set) var measuredFolders: [URL] = []
+    @ObservationIgnored private var sizeCancellation: DirectorySizeCancellation?
     private(set) var namePrefix = ""
     private(set) var nameMatched = true
     @ObservationIgnored var gridFocused = false
@@ -150,7 +169,7 @@ final class FolderTab: Identifiable {
         parentSelected = directory.path != "/"
     }
 
-    deinit { readTask?.cancel() }
+    deinit { readTask?.cancel(); sizeCancellation?.cancel() }
 
     var listing: Listing {
         let source = entries
@@ -190,7 +209,7 @@ final class FolderTab: Identifiable {
                 return false
             }
             // Keep the commander's selection shortcuts available before typing a name.
-            if namePrefix.isEmpty && [" ", "+", "-", "*"].contains(text) { return false }
+            if namePrefix.isEmpty && [" ", "+", "-", "*", "/"].contains(text) { return false }
             namePrefix += text
         }
         selectFirstNameMatch()
@@ -234,6 +253,43 @@ final class FolderTab: Identifiable {
         if listing.entries.indices.contains(index + 1) { moveCursor(to: listing.entries[index + 1].url) }
     }
 
+    func saveSelection() { if !selection.isEmpty { savedSelection = selection } }
+    func restoreSelection() { selection = savedSelection.intersection(listing.indexByURL.keys) }
+
+    func measureFolder(_ url: URL) {
+        guard !measuredFolders.contains(url) else { return }
+        folderSizes[url] = nil
+        measuredFolders.append(url)
+        if sizeCancellation == nil { measureNextFolder() }
+    }
+
+    private func measureNextFolder() {
+        guard let url = measuredFolders.first else { return }
+        let cancellation = DirectorySizeCancellation()
+        sizeCancellation = cancellation
+        Task { [weak self] in
+            let result = await Task.detached(priority: .utility) {
+                DirectorySizeService.measure([url], cancellation: cancellation)
+            }.value
+            guard let self, sizeCancellation === cancellation else { return }
+            sizeCancellation = nil
+            measuredFolders.removeFirst()
+            folderSizes[url] = result
+            measureNextFolder()
+        }
+    }
+
+    /// Totals for the panel footer; counted folders add their contents.
+    var totals: (marked: Totals, all: Totals) {
+        var marked = Totals(selection.isEmpty ? [] : selectedEntries)
+        var all = listing.totals
+        for (url, report) in folderSizes where listing.indexByURL[url] != nil {
+            all.bytes += report.logicalBytes
+            if selection.contains(url) { marked.bytes += report.logicalBytes }
+        }
+        return (marked, all)
+    }
+
     /// Marked entries, or the entry under the cursor when nothing is marked.
     var selectedEntries: [FileEntry] {
         guard !selection.isEmpty else { return cursorEntry.map { [$0] } ?? [] }
@@ -275,6 +331,8 @@ final class FolderTab: Identifiable {
                 let previous = visibleEntries.map(\.url)
                 entries = listing.entries
                 recursiveSkipped = listing.skipped
+                let present = Set(listing.entries.map(\.url))
+                if folderSizes.keys.contains(where: { !present.contains($0) }) { folderSizes = folderSizes.filter { present.contains($0.key) } }
                 let reconciled = DirectorySelection(selected: selection, cursor: cursorURL, parentSelected: parentSelected,
                                                      previousURLs: previous, visibleURLs: visibleEntries.map(\.url), hasParent: hasParentRow)
                 selection = reconciled.selected
@@ -384,6 +442,11 @@ final class FolderTab: Identifiable {
         recursiveSkipped = 0
         error = nil
         selection = []
+        savedSelection = []
+        sizeCancellation?.cancel()
+        sizeCancellation = nil
+        measuredFolders = []
+        folderSizes = [:]
         cursorURL = nil
         pendingCursor = nil
         entries = []
@@ -669,6 +732,7 @@ final class CommanderModel {
         Task {
             let result = await Task.detached(priority: .userInitiated) { Result { try work() } }.value
             busy = false
+            if case .success(let report) = result { unmark(report.completed) }
             refreshAll()
             switch result {
             case .success(let report):
@@ -684,6 +748,11 @@ final class CommanderModel {
             }
             runNextTransfer()
         }
+    }
+
+    /// Processed files lose their mark, skipped and failed ones keep it.
+    func unmark(_ urls: [URL]) {
+        for folder in left.tabs + right.tabs where !folder.selection.isEmpty { folder.selection.subtract(urls) }
     }
 
     func transfer(_ kind: TransferKind) {
@@ -721,6 +790,7 @@ final class CommanderModel {
         guard response == .alertFirstButtonReturn || response == .alertThirdButtonReturn else { return }
         do {
             let destination = try DirectoryReader.directory(at: field.stringValue, relativeTo: other.current.directory)
+            tab.saveSelection()
             let policies: [TransferCollision] = [.ask, .skip, .keepBoth]
             startTransfer(sources, to: destination, kind: kind, collision: policies[max(0, choice.indexOfSelectedItem)],
                           verifyCopy: kind == .copy && verify.state == .on)
@@ -778,10 +848,12 @@ final class CommanderModel {
         if let remote = tab.remote {
             guard confirm("Smazat ze serveru?", detail: "Serverové mazání je trvalé. Vybrané položky: \(sources.count)",
                           action: "Smazat", destructive: true) else { return }
+            tab.saveSelection()
             run("Smazání na serveru") { try RemoteFiles.delete(remote, paths: sources.map(\.path)) }
             return
         }
         guard confirm("Přesunout do Koše?", detail: "Vybrané položky: \(sources.count)\n\n" + sources.prefix(8).map(\.lastPathComponent).joined(separator: "\n"), action: "Do Koše", destructive: true) else { return }
+        tab.saveSelection()
         run("Přesun do Koše") { FileOperations.trash(sources) }
     }
 
@@ -864,6 +936,7 @@ final class CommanderModel {
         let name = field.stringValue
         let key = password.stringValue.isEmpty ? nil : password.stringValue
         let format = ArchiveFormat.writable[formats.indexOfSelectedItem]
+        tab.saveSelection()
         run("Vytvoření \(format.title)") {
             try FileOperations.validateName(name)
             let filename = ArchiveFormat(fileName: name) == format ? name : ArchiveFormat.baseName(of: name) + "." + format.fileExtension

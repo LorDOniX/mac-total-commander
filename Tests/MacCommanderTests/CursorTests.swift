@@ -55,6 +55,51 @@ import Testing
         }
     }
 
+    @Test func spaceMeasuresAFolderAndItsSizeCounts() async throws {
+        try await withFolder { root in
+            try Data(count: 1000).write(to: root.appendingPathComponent("folder/inner"))
+            try Data(count: 24).write(to: root.appendingPathComponent("a.txt"))
+            let model = CommanderModel()
+            model.left = PaneState(paths: [root.path])
+            model.activeLeft = true
+            let tab = model.tab
+            tab.refresh(showHidden: false)
+            try await loaded(tab)
+            let folder = try url("folder", in: tab)
+            tab.moveCursor(to: folder)
+            model.toggleMark()
+            #expect(tab.measuredFolders == [folder])
+            for _ in 0..<500 where !tab.measuredFolders.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(tab.totals.marked.bytes == 1000 && tab.totals.marked.folders == 1)
+            #expect(tab.totals.all.bytes == 1024 && tab.totals.all.files == 3 && tab.totals.all.folders == 1)
+            tab.navigate(folder, showHidden: false)
+            #expect(tab.folderSizes.isEmpty)
+            try await loaded(tab)
+        }
+    }
+
+    @Test func processedFilesLoseMarksThatCanBeRestored() async throws {
+        try await withFolder { root in
+            let model = CommanderModel()
+            model.left = PaneState(paths: [root.path])
+            model.right = PaneState(paths: [root.appendingPathComponent("folder").path])
+            model.activeLeft = true
+            let tab = model.tab
+            tab.refresh(showHidden: false)
+            try await loaded(tab)
+            try Data("mine".utf8).write(to: root.appendingPathComponent("folder/b.txt"))
+            let marks = Set([try url("a.txt", in: tab), try url("b.txt", in: tab)])
+            tab.selection = marks
+            tab.saveSelection()
+            model.startTransfer(model.selected.map(\.url), to: model.other.current.directory, kind: .copy, collision: .skip)
+            for _ in 0..<500 where model.busy { try await Task.sleep(for: .milliseconds(10)) }
+            try await loaded(tab)
+            #expect(model.selected.map(\.name) == ["b.txt"])
+            tab.restoreSelection()
+            #expect(tab.selection == marks)
+        }
+    }
+
     @Test func cursorMovesToANeighbourAfterRemoval() async throws {
         try await withFolder { root in
             let tab = FolderTab(directory: root)

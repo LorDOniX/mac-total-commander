@@ -188,16 +188,9 @@ struct CommanderView: View {
     }
 
     private var statusBar: some View {
-        let marked = model.tab.selection.isEmpty ? [] : model.selected
-        let markedFiles = marked.filter { !$0.isDirectory }
-        return HStack(spacing: 8) {
+        HStack(spacing: 8) {
             if model.busy { ProgressView().controlSize(.small) }
-            Text("\(marked.count) z \(model.tab.visibleEntries.count) označeno" + (model.cursorEntry.map { " – \($0.name)" } ?? ""))
-                .lineLimit(1).fontWeight(.medium)
-            if !markedFiles.isEmpty {
-                Text("· \(DisplayFormat.size(markedFiles.reduce(0) { $0 + max(0, $1.size) }, exact: model.preferences.exactSizes))")
-                    .help("Součet velikostí označených souborů bez obsahu složek.")
-            }
+            Text(model.cursorEntry?.name ?? "..").lineLimit(1).fontWeight(.medium)
             if model.busy || model.message != "Připraveno" {
                 Text("· \(model.message)").foregroundStyle(.secondary).lineLimit(1)
             }
@@ -269,6 +262,8 @@ struct CommanderView: View {
         if window.firstResponder is FileListTable || tab.gridFocused {
             if tab.handleNameSearch(event) { return true }
         }
+        // The number pad slash, or a typed one on keyboards without it.
+        if flags.subtracting(.shift).isEmpty, event.characters == "/" { tab.restoreSelection(); return true }
         if performCommanderShortcut(event.keyCode, flags: flags) { return true }
         guard flags.isEmpty else { return false }
         if let key = FileCommand.functionKey(for: event.keyCode),

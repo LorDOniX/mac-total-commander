@@ -108,6 +108,7 @@ extension CommanderModel {
         do {
             let target = destination.fileLocation(try destination.resolveDirectory(path.stringValue))
             let policy: TransferCollision = collision.indexOfSelectedItem == 0 ? .skip : .keepBoth
+            tab.saveSelection()
             run(name) { try RemoteFiles.transfer(sources, to: target, kind: kind, collision: policy) }
         } catch { alertMessage = error.localizedDescription }
     }

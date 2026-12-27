@@ -54,12 +54,14 @@ enum ParentTarget { case current, other, both }
     func invertSelection() { tab.selection = Set(tab.visibleEntries.map(\.url)).subtracting(tab.selection) }
 
     func toggleMark() {
-        if let item = cursorEntry { tab.flipMarks([item.url]) }
+        guard let item = cursorEntry else { return }
+        tab.flipMarks([item.url])
+        if tab.selection.contains(item.url), item.isDirectory, !item.isSymbolicLink, item.url.isFileURL { tab.measureFolder(item.url) }
     }
 
     func markByPattern(select: Bool) {
         guard let pattern = prompt(select ? "Označit soubory podle masky" : "Zrušit označení podle masky",
-                                   detail: "* = libovolný text, ? = jeden znak. Více masek oddělte středníkem. Označují se i odpovídající složky.",
+                                   detail: "* = libovolný text, ? = jeden znak. Více masek oddělte středníkem, výjimky napište za |, například *.*|*.bak. Označují se i odpovídající složky.",
                                    initial: "*", action: select ? "Označit" : "Odznačit") else { return }
         do {
             let matcher = try FileNamePattern(pattern)

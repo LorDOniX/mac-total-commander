@@ -101,6 +101,7 @@ struct FolderContents<TabBar: View>: View {
                 }
                 listing.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            if model.preferences.showStatusBar { footer }
         }
         .background(CommanderStyle.chrome)
         .onAppear { path = tab.displayPath(tab.directory) }
@@ -131,6 +132,16 @@ struct FolderContents<TabBar: View>: View {
             if value { filterFocused = true }
             else { tab.query = ""; model.focusRequest += 1 }
         }
+    }
+
+    private var footer: some View {
+        let (marked, all) = tab.totals
+        let exact = model.preferences.exactSizes
+        return Text("\(DisplayFormat.size(marked.bytes, exact: exact)) / \(DisplayFormat.size(all.bytes, exact: exact)) · soubory \(marked.files) / \(all.files) · složky \(marked.folders) / \(all.folders)")
+            .font(.system(size: 11)).monospacedDigit().lineLimit(1)
+            .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading).padding(.horizontal, 7)
+            .help("Označené / všechny položky. Obsah složek se započítá, když ho spočítáte mezerníkem.")
+            .accessibilityLabel("Označeno \(DisplayFormat.size(marked.bytes, exact: exact)) z \(DisplayFormat.size(all.bytes, exact: exact)), soubory \(marked.files) z \(all.files), složky \(marked.folders) z \(all.folders)")
     }
 
     @ViewBuilder private var listing: some View {

@@ -29,6 +29,7 @@ struct CommanderFileTable: NSViewRepresentable {
         let showOwnerColumn: Bool
         let showGroupColumn: Bool
         let folderSizesRevision: UUID?
+        let sizeTexts: [URL: String]
         let autoSizeColumns: Bool
 
         @MainActor init(model: CommanderModel, tab: FolderTab, isLeft: Bool) {
@@ -49,6 +50,11 @@ struct CommanderFileTable: NSViewRepresentable {
             showOwnerColumn = model.preferences.showOwnerColumn
             showGroupColumn = model.preferences.showGroupColumn
             folderSizesRevision = model.preferences.showFolderSizes && tab.remote == nil ? tab.contentsRevision : nil
+            var texts = Dictionary(tab.measuredFolders.map { ($0, "…") }, uniquingKeysWith: { first, _ in first })
+            for (url, report) in tab.folderSizes {
+                texts[url] = (report.incomplete ? "≥ " : "") + DisplayFormat.size(report.logicalBytes, exact: model.preferences.exactSizes)
+            }
+            sizeTexts = texts
             autoSizeColumns = model.preferences.autoSizeColumns
         }
     }
@@ -176,6 +182,9 @@ struct CommanderFileTable: NSViewRepresentable {
             default: snapshot.hiddenColumns.contains(key)
             }
         }
+        let changedSizes = coordinator.sizeTexts == snapshot.sizeTexts ? [] :
+            Set(coordinator.sizeTexts.keys).union(snapshot.sizeTexts.keys).filter { coordinator.sizeTexts[$0] != snapshot.sizeTexts[$0] }
+        coordinator.sizeTexts = snapshot.sizeTexts
         let changedDirectory = coordinator.directory != directory
         let changedMode = coordinator.recursiveFiles != snapshot.recursiveFiles
         if coordinator.listingRevision != listing.revision || coordinator.hasParent != hasParent || coordinator.format != format || changedDirectory || changedMode || sizesChanged {
@@ -187,6 +196,8 @@ struct CommanderFileTable: NSViewRepresentable {
             coordinator.recursiveFiles = snapshot.recursiveFiles
             table.reloadData()
             if (changedDirectory || changedMode) && table.numberOfRows > 0 { table.scrollRowToVisible(0) }
+        } else {
+            for url in changedSizes { coordinator.reloadFolderSize(url, column: "size") }
         }
         let rows = coordinator.cursorRows
         // Activation can redraw SwiftUI before AppKit finishes a mouse selection.
@@ -232,6 +243,7 @@ struct CommanderFileTable: NSViewRepresentable {
         var format = Format()
         let folderSizes = FolderSizeColumn()
         var folderSizesRevision: UUID?
+        var sizeTexts: [URL: String] = [:]
         var updating = false
         var lastPrefix = ""
         var lastCursor: URL?
@@ -304,9 +316,9 @@ struct CommanderFileTable: NSViewRepresentable {
             if operation.isEmpty && owner.model.message.hasPrefix("Přetahuji:") { owner.model.message = "Přetažení zrušeno" }
         }
 
-        func reloadFolderSize(_ url: URL) {
+        func reloadFolderSize(_ url: URL, column key: String = "folderSize") {
             guard let table, let index = owner.snapshot.listing.indexByURL[url] else { return }
-            let column = table.column(withIdentifier: NSUserInterfaceItemIdentifier("folderSize"))
+            let column = table.column(withIdentifier: NSUserInterfaceItemIdentifier(key))
             let row = index + (hasParent ? 1 : 0)
             guard column >= 0, table.view(atColumn: column, row: row, makeIfNecessary: false) != nil else { return }
             table.reloadData(forRowIndexes: IndexSet(integer: row), columnIndexes: IndexSet(integer: column))
@@ -342,7 +354,7 @@ struct CommanderFileTable: NSViewRepresentable {
                 text.stringValue = item?.name ?? ".."
                 cell.accessibleName = item?.name ?? "Nadřazená složka"
             case "size":
-                text.stringValue = item.map { $0.isDirectory ? "<DIR>" : DisplayFormat.size($0.size, exact: format.exact) } ?? "<DIR>"
+                text.stringValue = item.map { $0.isDirectory ? sizeTexts[$0.url] ?? "<DIR>" : DisplayFormat.size($0.size, exact: format.exact) } ?? "<DIR>"
                 text.alignment = .right
             case "modified": text.stringValue = item.map { DisplayFormat.date($0.modified, iso: format.iso) } ?? ""
             case "permissions": text.stringValue = item?.ownerPermissions ?? ""

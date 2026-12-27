@@ -128,6 +128,7 @@ typealias TransferExecutor = @Sendable (
             transferPausedAt = nil
             transferStopping = false
             busy = false
+            unmark(report.completed)
             refreshAll()
             let finished = FinishedTransfer(job: job, report: report)
             rememberTransfer(finished)

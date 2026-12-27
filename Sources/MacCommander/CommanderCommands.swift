@@ -124,6 +124,7 @@ struct CommanderCommands: Commands {
         Button("Unmark all") { model.unmarkAll() }.keyboardShortcut("a", modifiers: [.command, .shift])
         Button("Mark extension") { model.markExtension() }.disabled(model.cursorEntry == nil || model.cursorEntry?.isDirectory == true)
         Button("Invert selection") { model.invertSelection() }.keyboardShortcut("*", modifiers: [])
+        Button("Restore selection") { model.tab.restoreSelection() }.disabled(model.tab.savedSelection.isEmpty)
         Divider()
         Button("Copy file(s)") { model.copyFiles() }.keyboardShortcut("c")
         Button("Copy name(s)") { model.copyNames() }.keyboardShortcut("c", modifiers: [.command, .option]).disabled(model.selected.isEmpty)
