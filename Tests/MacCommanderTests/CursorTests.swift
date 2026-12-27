@@ -55,6 +55,27 @@ import Testing
         }
     }
 
+    @Test func otherPanelShowsTheFolderUnderTheCursorOrTheCurrentOne() async throws {
+        try await withFolder { root in
+            let model = CommanderModel()
+            model.left = PaneState(paths: [root.path])
+            model.right = PaneState(paths: [NSTemporaryDirectory()])
+            model.activeLeft = true
+            let tab = model.tab
+            let target = model.other.current
+            tab.refresh(showHidden: false)
+            try await loaded(tab)
+            tab.moveCursor(to: try url("folder", in: tab))
+            model.openCursorInOtherPanel()
+            #expect(target.directory.lastPathComponent == "folder")
+            try await loaded(target)
+            tab.moveCursor(to: try url("b.txt", in: tab))
+            model.openCursorInOtherPanel()
+            try await loaded(target)
+            #expect(target.directory.lastPathComponent == root.lastPathComponent && target.cursorEntry?.name == "b.txt")
+        }
+    }
+
     @Test func spaceMeasuresAFolderAndItsSizeCounts() async throws {
         try await withFolder { root in
             try Data(count: 1000).write(to: root.appendingPathComponent("folder/inner"))

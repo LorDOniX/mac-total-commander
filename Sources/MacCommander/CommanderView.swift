@@ -289,6 +289,9 @@ struct CommanderView: View {
     private func performCommanderShortcut(_ keyCode: UInt16, flags: NSEvent.ModifierFlags) -> Bool {
         switch (flags, keyCode) {
         case (.shift, 97): FileCommand.rename.perform(in: model)
+        case (.shift, 96): model.transfer(.copy, inSameFolder: true)
+        case (.shift, 118): model.newTextFile()
+        case (.command, 123), (.command, 124): model.openCursorInOtherPanel()
         case (.option, 96): model.packArchive()
         case (.option, 98): if model.tab.remote == nil { model.showSearch = true }
         case (.option, 101): model.unpackArchive()

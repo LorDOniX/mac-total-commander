@@ -61,6 +61,26 @@ struct TransferQueueStoreTests {
         #expect(!FileOperations.exists(move))
     }
 
+    @Test func nameMaskSurvivesTheQueueAndRecovery() throws {
+        let (root, source, target, store) = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let files = ["a.txt", "b.txt"].map { source.appendingPathComponent($0) }
+        let plain = QueuedTransfer(id: UUID(), sources: files, destination: target, kind: .copy, collision: .skip, verifyCopy: false)
+        let encoded = try JSONEncoder().encode(plain)
+        // Queues saved before masks existed have no such key.
+        #expect(!String(decoding: encoded, as: UTF8.self).contains("nameMask"))
+        #expect(try JSONDecoder().decode(QueuedTransfer.self, from: encoded).nameMask == nil)
+        var job = plain
+        job.nameMask = "*.bak"
+        #expect(job.destinationTitle == target.path + "/*.bak")
+        try store.begin(job, waiting: [])
+        try store.checkpoint(job, index: 0, staging: target.appendingPathComponent(".commander-transfer-\(UUID().uuidString)"))
+        let restored = CommanderModel(queueStore: TransferQueueStore(url: store.url))
+        restored.resolveTransferRecovery(keepRemaining: true, retryCurrent: true)
+        #expect(restored.transferQueue.map(\.sources) == [[files[0]], [files[1]]])
+        #expect(restored.transferQueue.allSatisfy { $0.nameMask == "*.bak" })
+    }
+
     @Test func failedDurableDequeueKeepsJobPausedAndPreventsFileChanges() throws {
         let (root, source, target, store) = try fixture()
         let fm = FileManager.default

@@ -552,7 +552,7 @@ final class CommanderModel {
     @ObservationIgnored var transferExecutor: TransferExecutor = { job, cancellation, checkpoint, progress in
         FileOperations.transfer(job.sources, to: job.destination, kind: job.kind, collision: job.collision,
                                 verifyCopy: job.verifyCopy, cancellation: cancellation,
-                                expectedDestination: job.mergeDestination, beforeItem: checkpoint, progress: progress)
+                                expectedDestination: job.mergeDestination, nameMask: job.nameMask, beforeItem: checkpoint, progress: progress)
     }
     @ObservationIgnored var transferCancellation: TransferCancellation?
     @ObservationIgnored var terminateAfterTransfer = false
@@ -694,6 +694,10 @@ final class CommanderModel {
         guard tab.remote == nil else { return }
         let files = selected.filter { !$0.isDirectory }.map(\.url)
         guard !files.isEmpty else { message = "Vyberte soubor k úpravě."; return }
+        open(files, inEditor: path)
+    }
+
+    private func open(_ files: [URL], inEditor path: String) {
         let editor = URL(fileURLWithPath: path)
         NSWorkspace.shared.open(files, withApplicationAt: editor, configuration: .init()) { _, error in
             if let error { Task { @MainActor in self.alertMessage = error.localizedDescription } }
@@ -755,21 +759,24 @@ final class CommanderModel {
         for folder in left.tabs + right.tabs where !folder.selection.isEmpty { folder.selection.subtract(urls) }
     }
 
-    func transfer(_ kind: TransferKind) {
-        if tab.remote != nil || other.current.remote != nil { transferRemote(kind); return }
+    func transfer(_ kind: TransferKind, inSameFolder: Bool = false) {
+        if inSameFolder { guard tab.remote == nil else { message = "Kopírování ve stejné složce funguje jen v místní složce."; return } }
+        else if tab.remote != nil || other.current.remote != nil { transferRemote(kind); return }
         guard canAddTransfer, !selected.isEmpty else { return }
         let sources = selected.map(\.url)
+        let names = sources.map(\.lastPathComponent)
+        let base = inSameFolder ? tab.directory : other.current.directory
         let title = kind == .copy ? "Kopírování" : "Přesun"
         let alert = NSAlert()
         alert.messageText = title
-        alert.informativeText = "Počet položek: \(sources.count). Cílová složka:"
+        alert.informativeText = "Počet položek: \(sources.count). Cílová složka, případně s novým názvem nebo maskou jako *.bak:"
         alert.addButton(withTitle: busy || transferQueuePaused ? "Zařadit do fronty" : (kind == .copy ? "Kopírovat" : "Přesunout"))
         alert.addButton(withTitle: "Zrušit")
         let queueButton = alert.addButton(withTitle: "Zařadit a otevřít frontu [F2]")
         queueButton.keyEquivalent = "\u{F705}"
         queueButton.keyEquivalentModifierMask = []
         let offset: CGFloat = kind == .copy ? 30 : 0
-        let field = NSTextField(string: other.current.directory.path)
+        let field = NSTextField(string: inSameFolder ? (names.count == 1 ? names[0] : "*.*") : base.path)
         field.frame = NSRect(x: 0, y: 58 + offset, width: 440, height: 24)
         let label = NSTextField(labelWithString: "Při shodě názvu:")
         label.frame = NSRect(x: 0, y: 31 + offset, width: 440, height: 20)
@@ -789,11 +796,11 @@ final class CommanderModel {
         let response = alert.runModal()
         guard response == .alertFirstButtonReturn || response == .alertThirdButtonReturn else { return }
         do {
-            let destination = try DirectoryReader.directory(at: field.stringValue, relativeTo: other.current.directory)
+            let (destination, mask) = try TransferNameMask.destination(field.stringValue, relativeTo: base, names: names)
             tab.saveSelection()
             let policies: [TransferCollision] = [.ask, .skip, .keepBoth]
             startTransfer(sources, to: destination, kind: kind, collision: policies[max(0, choice.indexOfSelectedItem)],
-                          verifyCopy: kind == .copy && verify.state == .on)
+                          verifyCopy: kind == .copy && verify.state == .on, nameMask: mask)
             if response == .alertThirdButtonReturn { transferManagerRequest += 1 }
         } catch { alertMessage = error.localizedDescription }
     }
@@ -826,6 +833,27 @@ final class CommanderModel {
             }
             return report
         }
+    }
+
+    /// Opens an existing file of that name instead of refusing it.
+    func newTextFile() {
+        guard !busy else { return }
+        guard tab.remote == nil else { message = "Nový textový soubor lze vytvořit jen v místní složce."; return }
+        let folder = tab
+        let location = tab.directory
+        guard let name = prompt("Nový textový soubor", detail: location.path, initial: "", action: "Upravit") else { return }
+        let file = location.appendingPathComponent(name)
+        do {
+            if !FileOperations.exists(file) {
+                try FileOperations.createFile(named: name, in: location)
+                var report = OperationReport()
+                report.completed = [file]
+                recordOperation("Nový soubor", report: report)
+                folder.pendingCursor = file
+                refreshAll()
+            } else if try FileEntry(url: file).isDirectory { throw CommanderError.message("\(name) je složka.") }
+            open([file], inEditor: preferences.editorPath)
+        } catch { alertMessage = error.localizedDescription }
     }
 
     func rename() {
@@ -1033,6 +1061,19 @@ final class CommanderModel {
     }
 
     func syncOtherPanel() { openLocation(tab.directory, from: tab, in: other.current) }
+
+    /// Shows the folder or archive under the cursor in the other panel, otherwise the current folder.
+    func openCursorInOtherPanel() {
+        let target = other.current
+        guard let item = cursorEntry else { openLocation(tab.directory, from: tab, in: target); return }
+        if item.isDirectory { openLocation(item.url, from: tab, in: target) }
+        else if item.url.isFileURL, ArchiveFormat(fileName: item.name) != nil { openArchive(item.url, in: target) }
+        else {
+            openLocation(tab.directory, from: tab, in: target)
+            target.pendingCursor = item.url
+        }
+    }
+
     func openLocation(_ url: URL, from source: FolderTab, in target: FolderTab) {
         if let remote = source.remote, source !== target {
             target.connect(remote, path: url.path, items: [], showHidden: preferences.showHidden)

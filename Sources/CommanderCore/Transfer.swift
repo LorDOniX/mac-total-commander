@@ -171,11 +171,17 @@ extension FileOperations {
         collision: TransferCollision, verifyCopy: Bool = false, cancellation: TransferCancellation = TransferCancellation(),
         expectedDestination: FolderMergePlan.Destination? = nil,
         synchronization: FolderSyncPlan.Step? = nil,
+        nameMask: String? = nil,
         beforeItem: @Sendable (Int, URL) throws -> Void,
         progress: @escaping @Sendable (TransferProgress) -> Void = { _ in }
     ) -> OperationReport {
         let fm = FileManager()
         var report = OperationReport()
+        var names = sources.map(\.lastPathComponent)
+        if let nameMask {
+            do { names = try TransferNameMask.names(for: names, mask: nameMask) }
+            catch { report.failures.append(error.localizedDescription); return report }
+        }
         func destinationIdentity() -> TransferFileIdentity? {
             TransferFileIdentity(directory.resolvingSymlinksInPath())
         }
@@ -289,7 +295,7 @@ extension FileOperations {
                 let sourcePath = source.deletingLastPathComponent().resolvingSymlinksInPath()
                     .appendingPathComponent(source.lastPathComponent).standardizedFileURL.path
                 let destinationParent = directory.resolvingSymlinksInPath().standardizedFileURL.path
-                let original = directory.appendingPathComponent(source.lastPathComponent)
+                let original = directory.appendingPathComponent(names[index])
                 let originalPath = original.deletingLastPathComponent().resolvingSymlinksInPath()
                     .appendingPathComponent(original.lastPathComponent).standardizedFileURL.path
                 guard !(isDirectory && (destinationParent == sourcePath || destinationParent.hasPrefix(sourcePath + "/"))),

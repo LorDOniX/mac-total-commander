@@ -10,6 +10,8 @@ struct QueuedTransfer: Identifiable, Codable, Sendable {
     let collision: TransferCollision
     let verifyCopy: Bool
     var mergeDestination: FolderMergePlan.Destination?
+    var nameMask: String?
+    var destinationTitle: String { nameMask.map { destination.appendingPathComponent($0).path } ?? destination.path }
     var title: String {
         guard kind == .copy else { return "Přesun" }
         if mergeDestination != nil { return "Slučování složek" }
@@ -41,7 +43,7 @@ struct FinishedTransfer: Identifiable, Sendable {
         let sources = job.sources.prefix(50).map(\.path)
         let sourceNote = job.sources.count > 50 ? ["… a dalších \(job.sources.count - 50) zdrojů."] : []
         let errorNote = report.failures.count > 30 ? ["Zobrazeno prvních 30 chyb z \(report.failures.count)."] : []
-        return ([summary, "Cíl: \(job.destination.path)", job.collisionTitle, "Zdroje:"] + sources + sourceNote + Array(report.failures.prefix(30)) + errorNote).joined(separator: "\n")
+        return ([summary, "Cíl: \(job.destinationTitle)", job.collisionTitle, "Zdroje:"] + sources + sourceNote + Array(report.failures.prefix(30)) + errorNote).joined(separator: "\n")
     }
 }
 
@@ -53,11 +55,13 @@ typealias TransferExecutor = @Sendable (
 @MainActor extension CommanderModel {
     var canAddTransfer: Bool { !terminateAfterTransfer && (!busy || activeTransfer != nil) }
 
-    func startTransfer(_ sources: [URL], to destination: URL, kind: TransferKind, collision: TransferCollision, verifyCopy: Bool = false) {
+    func startTransfer(_ sources: [URL], to destination: URL, kind: TransferKind, collision: TransferCollision, verifyCopy: Bool = false,
+                       nameMask: String? = nil) {
         guard canAddTransfer, !sources.isEmpty else { return }
-        let job = QueuedTransfer(id: UUID(), sources: sources, destination: destination, kind: kind, collision: collision, verifyCopy: verifyCopy)
+        let job = QueuedTransfer(id: UUID(), sources: sources, destination: destination, kind: kind, collision: collision, verifyCopy: verifyCopy,
+                                 nameMask: nameMask)
         guard saveWaitingTransfers(transferQueue + [job]) else { return }
-        if busy || transferQueuePaused { message = "Zařazeno do fronty: \(job.title) · \(sources.count) položek → \(destination.path)" }
+        if busy || transferQueuePaused { message = "Zařazeno do fronty: \(job.title) · \(sources.count) položek → \(job.destinationTitle)" }
         runNextTransfer()
     }
 
@@ -160,11 +164,13 @@ typealias TransferExecutor = @Sendable (
         var waiting = transferQueue
         if keepRemaining && !sources.isEmpty {
             waiting.insert(QueuedTransfer(id: UUID(), sources: sources, destination: job.destination, kind: job.kind,
-                                          collision: job.collision, verifyCopy: job.verifyCopy, mergeDestination: job.mergeDestination), at: 0)
+                                          collision: job.collision, verifyCopy: job.verifyCopy, mergeDestination: job.mergeDestination,
+                                          nameMask: job.nameMask), at: 0)
         }
         if retryCurrent, let source = recovery.currentSource {
             waiting.insert(QueuedTransfer(id: UUID(), sources: [source], destination: job.destination, kind: job.kind,
-                                          collision: .ask, verifyCopy: job.verifyCopy, mergeDestination: job.mergeDestination), at: 0)
+                                          collision: .ask, verifyCopy: job.verifyCopy, mergeDestination: job.mergeDestination,
+                                          nameMask: job.nameMask), at: 0)
         }
         guard saveWaitingTransfers(waiting, resolvingRecovery: true) else { return }
         transferRecovery = nil
@@ -261,7 +267,7 @@ struct TransferQueueView: View {
             if let recovery = model.transferRecovery {
                 VStack(alignment: .leading, spacing: 5) {
                     Label("Přerušená dávka · \(recovery.job.title)", systemImage: "arrow.clockwise").fontWeight(.semibold)
-                    Text("Cíl: \(recovery.job.destination.path)").textSelection(.enabled)
+                    Text("Cíl: \(recovery.job.destinationTitle)").textSelection(.enabled)
                     if let source = recovery.currentSource {
                         Text("Zkontrolujte výsledek u rozpracované položky: \(source.path)").textSelection(.enabled)
                     }
@@ -289,7 +295,7 @@ struct TransferQueueView: View {
                     VStack(spacing: 4) {
                         ForEach(Array(model.transferQueue.enumerated()), id: \.element.id) { index, job in
                             HStack {
-                                Text("\(index + 1). \(job.title) · \(job.sourceTitle) → \(job.destination.path)")
+                                Text("\(index + 1). \(job.title) · \(job.sourceTitle) → \(job.destinationTitle)")
                                     .lineLimit(1).truncationMode(.middle).help(job.sources.prefix(10).map(\.path).joined(separator: "\n") + "\n" + job.collisionTitle)
                                 Spacer()
                                 Button {
@@ -317,7 +323,7 @@ struct TransferQueueView: View {
                         VStack(alignment: .leading, spacing: 5) {
                             ForEach(model.transferHistory) { result in
                                 HStack {
-                                    Text(result.summary + " → " + result.job.destination.path).lineLimit(1).truncationMode(.middle)
+                                    Text(result.summary + " → " + result.job.destinationTitle).lineLimit(1).truncationMode(.middle)
                                     Spacer()
                                     Button("Podrobnosti") { details = result }
                                 }
@@ -364,7 +370,7 @@ struct TransferManagerView: View {
                 }
             }.padding(.horizontal, 12)
             if let job = model.activeTransfer, let progress = model.transferProgress {
-                Text("\(job.sourceTitle) → \(job.destination.path)")
+                Text("\(job.sourceTitle) → \(job.destinationTitle)")
                     .lineLimit(1).truncationMode(.middle).padding(.horizontal, 12)
                 TransferView(model: model, progress: progress)
             }
