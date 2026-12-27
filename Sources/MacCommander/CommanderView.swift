@@ -12,16 +12,8 @@ struct CommanderView: View {
         VStack(spacing: 0) {
             if model.preferences.showToolbar { header }
             HSplitView {
-                if model.quickView && !model.activeLeft {
-                    QuickViewPane(model: model).frame(minWidth: 460, maxHeight: .infinity)
-                } else if !model.singlePanel || model.activeLeft {
-                    FilePane(model: model, pane: model.left, isLeft: true).frame(minWidth: 460, maxHeight: .infinity)
-                }
-                if model.quickView && model.activeLeft {
-                    QuickViewPane(model: model).frame(minWidth: 460, maxHeight: .infinity)
-                } else if !model.singlePanel || !model.activeLeft {
-                    FilePane(model: model, pane: model.right, isLeft: false).frame(minWidth: 460, maxHeight: .infinity)
-                }
+                if !model.singlePanel || model.activeLeft || model.quickView { side(model.left, isLeft: true) }
+                if !model.singlePanel || !model.activeLeft || model.quickView { side(model.right, isLeft: false) }
             }
             .padding(.horizontal, 4)
             if model.preferences.showCommandLine { CommandLineView(model: model) }
@@ -233,6 +225,15 @@ struct CommanderView: View {
                 Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85)
             }.opacity(enabled ? 1 : 0.4)
         }.buttonStyle(CommanderActionStyle()).disabled(!enabled)
+    }
+
+    /// The container stays the same for the panel and the quick view, so the split keeps its widths.
+    private func side(_ pane: PaneState, isLeft: Bool) -> some View {
+        ZStack {
+            if model.quickView && model.activeLeft != isLeft { QuickViewPane(model: model) }
+            else { FilePane(model: model, pane: pane, isLeft: isLeft) }
+        }
+        .frame(minWidth: 460, maxHeight: .infinity)
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
