@@ -116,6 +116,17 @@ struct TransferQueueTests {
         #expect(model.transferHistory.contains { !$0.report.failures.isEmpty })
     }
 
+    @Test func failureWithoutWaitingBatchesDoesNotHoldTheNextCopy() async throws {
+        let (root, source, target, model) = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        model.startTransfer([source.appendingPathComponent("missing")], to: target, kind: .copy, collision: .skip)
+        #expect(await waitFor { model.alertMessage != nil && !model.busy })
+        #expect(!model.transferQueuePaused)
+        model.alertMessage = nil
+        model.startTransfer([source.appendingPathComponent("second.txt")], to: target, kind: .copy, collision: .skip)
+        #expect(await waitFor { FileOperations.exists(target.appendingPathComponent("second.txt")) && !model.busy })
+    }
+
     @Test func removingQueuedBatchAndStoppingAllNeverRunsRemainingSources() async throws {
         let (root, source, target, model) = try fixture()
         let gate = TransferGate()

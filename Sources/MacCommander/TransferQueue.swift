@@ -143,8 +143,10 @@ typealias TransferExecutor = @Sendable (
                 transferQueuePaused = true
             }
             if !report.failures.isEmpty && !terminateAfterTransfer {
-                transferQueuePaused = true
-                alertMessage = finished.detail + "\n\nDalší dávky jsou pozastavené. Po kontrole pokračujte tlačítkem Spustit frontu."
+                // Only batches that already wait are held, a later copy starts normally.
+                if !transferQueue.isEmpty { transferQueuePaused = true }
+                alertMessage = finished.detail + (transferQueuePaused
+                    ? "\n\nDalší dávky jsou pozastavené. Po kontrole pokračujte tlačítkem Spustit frontu." : "")
             }
             if terminateAfterTransfer { NSApp.reply(toApplicationShouldTerminate: true) }
             else { runNextTransfer() }
