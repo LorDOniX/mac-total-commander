@@ -62,7 +62,13 @@ import Testing
         try await withFolder { root in
             let folder = root.appendingPathComponent("my folder")
             let terminal = CommanderTerminal(directory: root, shell: "/bin/sh")
-            defer { terminal.stop() }
+            // An interactive shell ignores a plain stop and would keep pipes of parallel tests open.
+            defer {
+                let process = terminal.view.process!
+                let running = tcgetpgrp(process.childfd)
+                if running > 1 { kill(-running, SIGKILL) }
+                if process.shellPid > 1 { kill(process.shellPid, SIGKILL) }
+            }
             #expect(throws: (any Error).self) { try terminal.run("echo a\necho b", in: folder) }
             try terminal.run("echo one > out.txt", in: folder)
             let output = folder.appendingPathComponent("out.txt")
