@@ -37,6 +37,19 @@ public enum FileOperations {
         try fm.createDirectory(at: target, withIntermediateDirectories: false)
     }
 
+    /// Slash nests folders and | separates several of them; every name is checked before anything is created.
+    @discardableResult
+    public static func createDirectories(_ input: String, in directory: URL) throws -> [URL] {
+        let targets = try input.split(separator: "|", omittingEmptySubsequences: false).map { path in
+            let names = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+            for name in names { try validateName(name) }
+            return names.reduce(directory) { $0.appendingPathComponent($1) }
+        }
+        for target in targets { try requireAvailable(target) }
+        for target in targets { try fm.createDirectory(at: target, withIntermediateDirectories: true) }
+        return targets
+    }
+
     public static func createFile(named name: String, in directory: URL) throws {
         try validateName(name)
         let target = directory.appendingPathComponent(name)

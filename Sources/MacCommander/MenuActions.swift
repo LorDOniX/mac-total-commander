@@ -37,11 +37,9 @@ enum ParentTarget { case current, other, both }
         }
         return nil
     }
-    var cursorEntry: FileEntry? {
-        tab.visibleEntries.first { $0.url == tab.cursorURL } ?? selected.first
-    }
+    var cursorEntry: FileEntry? { tab.cursorEntry }
 
-    var hasSelectedFolder: Bool { selected.count == 1 && selected.first?.isDirectory == true }
+    var hasSelectedFolder: Bool { cursorEntry?.isDirectory == true }
 
     func openFromMenu() {
         if tab.parentSelected && preferences.showParent { goParent(.current) }
@@ -50,18 +48,13 @@ enum ParentTarget { case current, other, both }
 
     func markAll() {
         if let editor = focusedTextEditor { editor.selectAll(nil); return }
-        tab.selection = Set(tab.visibleEntries.map(\.url)); tab.parentSelected = false
+        tab.selection = Set(tab.visibleEntries.map(\.url))
     }
-    func unmarkAll() { tab.selection = []; tab.parentSelected = false }
-    func invertSelection() { tab.selection = Set(tab.visibleEntries.map(\.url)).subtracting(tab.selection); tab.parentSelected = false }
+    func unmarkAll() { tab.selection = [] }
+    func invertSelection() { tab.selection = Set(tab.visibleEntries.map(\.url)).subtracting(tab.selection) }
 
     func toggleMark() {
-        guard !tab.parentSelected else { return }
-        guard let item = cursorEntry ?? tab.visibleEntries.first else { return }
-        if tab.selection.contains(item.url) { tab.selection.remove(item.url) }
-        else { tab.selection.insert(item.url) }
-        tab.cursorURL = item.url
-        tab.parentSelected = false
+        if let item = cursorEntry { tab.flipMarks([item.url]) }
     }
 
     func markByPattern(select: Bool) {
@@ -72,14 +65,12 @@ enum ParentTarget { case current, other, both }
             let matcher = try FileNamePattern(pattern)
             let matches = Set(tab.visibleEntries.filter { matcher.matches($0.name) }.map(\.url))
             if select { tab.selection.formUnion(matches) } else { tab.selection.subtract(matches) }
-            tab.parentSelected = false
         } catch { alertMessage = error.localizedDescription }
     }
 
     func markExtension() {
         guard let item = cursorEntry, !item.isDirectory else { return }
         tab.selection.formUnion(tab.visibleEntries.filter { !$0.isDirectory && $0.fileExtension == item.fileExtension }.map(\.url))
-        tab.parentSelected = false
     }
 
     func copyFiles() {
@@ -133,7 +124,7 @@ enum ParentTarget { case current, other, both }
     }
 
     func openSelectedInBothPanels() {
-        guard hasSelectedFolder, let url = selected.first?.url else { return }
+        guard hasSelectedFolder, let url = cursorEntry?.url else { return }
         let source = tab
         openLocation(url, from: source, in: other.current)
         source.navigate(url, showHidden: preferences.showHidden)
@@ -154,7 +145,7 @@ enum ParentTarget { case current, other, both }
         for folder in folders { folder.navigate(folder.parentDirectory, showHidden: preferences.showHidden) }
     }
 
-    func selectSort(_ field: SortField) { tab.sort = field }
+    func selectSort(_ field: SortField) { tab.setSort(field) }
 
     func showProperties() {
         guard selected.count == 1, let item = selected.first else { return }

@@ -40,6 +40,7 @@ struct OperationLog: Identifiable, Codable {
                 undoRename = action
                 message = "Přejmenováno na \(action.renamed.lastPathComponent)"
                 recordOperation("Přejmenování", summary: message, details: [action.original.path, action.renamed.path])
+                tab.pendingCursor = action.renamed
                 refreshAll()
             case .failure(let error):
                 alertMessage = error.localizedDescription

@@ -35,10 +35,10 @@ Skripty ukládají build a cache do `.build`. Pokud Xcode nemá volitelný kompi
 - Oblíbené složky přes hvězdu v horní liště, nabídku Oblíbené nebo nabídku míst v panelu. Cmd+D přidá/odebere současnou složku; uložené složky zůstávají po restartu a lze je jednotlivě odstranit. Nedostupná oblíbená složka se ohlásí chybou bez změny současné cesty.
 - Upravitelná cesta (absolutní, relativní i `~`), historie zpět/vpřed, nadřazená složka, domů a nabídka disků a běžných míst.
 - Kompaktní rozvržení ve stylu klasického Commanderu: společná horní lišta, řádek míst a cest, taby pod cestou při více otevřených tabech, plochá spodní tlačítka. Světlé rozhraní s bílými seznamy, malými zlatými ikonami složek a souvislým modrým výběrem.
-- Seznam s řazením přes záhlaví a sloupcem práv vlastníka (`drwx`, `-rw-` atd.), ikonový pohled s miniaturami podporovaných obrázků a videí, filtr aktuální složky přes Cmd+F a přepínání skrytých souborů. Položka `..` na začátku seznamu i ikonového pohledu otevře nadřazenou složku. Složky jsou při řazení vždy první.
+- Seznam s řazením přes záhlaví a sloupcem práv vlastníka (`drwx`, `-rw-` atd.), ikonový pohled s miniaturami podporovaných obrázků a videí, filtr aktuální složky přes Cmd+F a přepínání skrytých souborů. Položka `..` na začátku seznamu i ikonového pohledu otevře nadřazenou složku. Složky jsou při řazení vždy první a drží pořadí podle názvu.
 - Přirozené řazení názvů, řazení podle typu, velikosti, data, práv, vlastníka a skupiny. Sloupce Vlastník a Skupina se zapínají přes View → Show/Hide columns. Formát velikosti a data lze nastavit.
 - Tlačítko **Soubory včetně podsložek** v horní liště přepne aktivní tab na plochý výpis souborů z aktuální složky a všech jejích potomků. Sloupec Složka ukazuje relativní cestu. Opětovné stisknutí vrátí běžný pohled. Výpis se načítá na pozadí a respektuje nastavení skrytých souborů.
-- Výběr více souborů přes Cmd/Shift, vybrat vše a invertovat výběr v kontextové nabídce. Společná stavová lišta ukazuje výběr v aktivním panelu, součet velikostí souborů a volnou/celkovou kapacitu disku. Obsah složek lze spočítat na požádání v samostatném přehledu přes View → Calculate size… (Cmd+Shift+I) nebo kontextovou nabídku.
+- Kurzor je oddělený od označených souborů jako v Total Commanderu. Pohyb kurzoru označení neruší. Příkazy pracují s označenými položkami, bez označení s položkou pod kurzorem. Náhled, přejmenování a Enter používají vždy kurzor. Klik posune kurzor a zruší označení, Cmd+klik přepne označení, Shift+klik označí rozsah. Po návratu do nadřazené složky stojí kurzor na složce, ze které přicházíte. Společná stavová lišta ukazuje označení v aktivním panelu, součet velikostí souborů a volnou/celkovou kapacitu disku. Obsah složek lze spočítat na požádání v samostatném přehledu přes View → Calculate size… (Cmd+Shift+I) nebo kontextovou nabídku.
 - Otevření souboru výchozí aplikací, náhled Quick Look, editace externí aplikací (výchozí TextEdit, vlastní editor v Nastavení).
 - Kopírování a přesun s předvyplněným cílem z druhého panelu, průběhem po bajtech, průměrnou rychlostí, odhadem času a tlačítkem Zastavit. U každé kolize lze přeskočit položku, ponechat obě s číslovaným názvem nebo potvrdit nahrazení běžného souboru. V dialogu F5/F6 lze také zvolit přeskočení nebo ponechání obou pro celou dávku. Stejný přenos používá vložení souborů ze schránky. Nová složka, nový prázdný soubor, přejmenování a přesun do Koše s potvrzením.
 - **Sloučení složek** přes Mark → Merge folders… zobrazí náhled z aktivního panelu do druhého. Společné větve se procházejí, celé nové větve se kopírují a shody názvů řeší fronta. Položky existující jen v cíli zůstávají zachované.
@@ -77,19 +77,27 @@ Skripty ukládají build a cache do `.build`. Pokud Xcode nemá volitelný kompi
 | F2 | Přejmenování (také spodní tlačítko vedle F3) |
 | Option+F6 | Hromadné přejmenování |
 | F3 | Náhled první vybrané položky |
-| Mezerník | Označit/odznačit aktuální položku |
+| Mezerník | Označit/odznačit položku pod kurzorem |
+| Insert (na klávesnici Apple Help) | Označit/odznačit a posunout kurzor dolů |
+| Shift+šipky nahoru/dolů | Označit/odznačit a posunout kurzor |
+| Shift+Home / Shift+End | Označit/odznačit po začátek / konec seznamu |
+| Home, End, Page Up, Page Down | Posun kurzoru |
+| Shift+F6 | Přejmenování |
+| Option+F5 / Option+F9 | Zabalit / rozbalit archiv |
+| Option+F7 | Hledání v podsložkách |
+| Ctrl+Page Up / Ctrl+Page Down | Nadřazená složka / otevřít složku nebo archiv |
 | F4 | Editace vybraných souborů |
 | F5 | Kopírování |
 | F6 | Přesun |
 | F2 v dialogu F5/F6 | Zařadit dávku a otevřít frontu |
 | Cmd+Shift+J | Otevřít správce fronty přenosů |
-| F7 | Nová složka |
+| F7 | Nová složka; `a/b` vytvoří vnořené složky, `a\|b` více složek |
 | F8 | Přesun do Koše |
 | F9 | Obnovení panelů |
 | Tab | Přepnutí panelu, mimo textová pole |
-| Psaní v seznamu nebo miniaturách | Vybrat první viditelnou položku podle začátku názvu, bez rozlišení velikosti písmen a diakritiky |
-| Esc v panelu | Smazat napsaný text a zrušit výběr |
-| Enter | Otevření vybrané položky |
+| Psaní v seznamu nebo miniaturách | Posunout kurzor na první viditelnou položku podle začátku názvu, bez rozlišení velikosti písmen a diakritiky |
+| Esc v panelu | Smazat napsaný text, označení zůstane |
+| Enter | Otevření položky pod kurzorem, u archivu jeho obsah |
 | Backspace | Při psaní smazat poslední znak, jinak přejít do nadřazené složky |
 | Cmd+T / Cmd+W | Nový / zavřít tab (poslední tab zůstane) |
 | Ctrl+Tab / Ctrl+Shift+Tab | Další / předchozí tab aktivního panelu |
@@ -105,6 +113,7 @@ Skripty ukládají build a cache do `.build`. Pokud Xcode nemá volitelný kompi
 | Cmd+Option+B | Zobrazení/skrytí plochého výpisu souborů včetně podsložek |
 | Cmd+J | Zobrazení/skrytí stromu složek v aktivním tabu |
 | Cmd+Option+T | Zobrazení/skrytí místního terminálu |
+| Cmd+F3 / F4 / F5 / F6 | Řadit podle názvu / přípony / data / velikosti, opakováním obrátit pořadí |
 | Cmd+F8 / Cmd+F9 | Řadit podle vlastníka / skupiny |
 | Cmd+I / Cmd+P | Vytvořit / rozbalit archiv |
 | Cmd+Shift+R | Obnova |

@@ -105,6 +105,7 @@ final class FolderTab: Identifiable {
     @ObservationIgnored private var listingCache: (ListingKey, Listing)?
     var selection: Set<URL> = []
     private(set) var namePrefix = ""
+    private(set) var nameMatched = true
     @ObservationIgnored var gridFocused = false
     var query = ""
     var filterVisible = false
@@ -117,7 +118,10 @@ final class FolderTab: Identifiable {
     private(set) var recursiveSkipped = 0
     var pinned = false
     var foldersFirst = true
+    var showParent = true
     var cursorURL: URL?
+    @ObservationIgnored var pendingCursor: URL?
+    var hasParentRow: Bool { showParent && !recursiveFiles && directory.path != "/" }
     var loading = false
     var error: String?
     var back: [URL] = []
@@ -159,6 +163,7 @@ final class FolderTab: Identifiable {
         switch event.keyCode {
         case 53 where flags.isEmpty: // Escape
             endNameSearch()
+            return true
         case 51 where flags.isEmpty && !namePrefix.isEmpty: // Backspace
             namePrefix.removeLast()
         default:
@@ -178,16 +183,45 @@ final class FolderTab: Identifiable {
     }
 
     private func selectFirstNameMatch() {
-        let match = namePrefix.isEmpty ? nil : visibleEntries.first {
+        guard !namePrefix.isEmpty else { nameMatched = true; return }
+        let match = visibleEntries.first {
             $0.name.range(of: namePrefix, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) != nil
         }
-        parentSelected = false
-        cursorURL = match?.url
-        selection = match.map { [$0.url] } ?? []
+        nameMatched = match != nil
+        if let match { moveCursor(to: match.url) }
     }
 
+    var cursorEntry: FileEntry? {
+        guard !parentSelected, let cursorURL, let index = listing.indexByURL[cursorURL] else { return nil }
+        return listing.entries[index]
+    }
+
+    func moveCursor(to url: URL?) {
+        cursorURL = url
+        parentSelected = url == nil && hasParentRow
+    }
+
+    func keepCursorVisible() {
+        guard !parentSelected, cursorEntry == nil else { return }
+        moveCursor(to: visibleEntries.first?.url)
+    }
+
+    // The first URL decides whether the whole run is marked or unmarked.
+    func flipMarks(_ urls: [URL]) {
+        guard let first = urls.first else { return }
+        if selection.contains(first) { selection.subtract(urls) } else { selection.formUnion(urls) }
+    }
+
+    func markAndAdvance() {
+        let listing = listing
+        let index = parentSelected ? -1 : cursorURL.flatMap { listing.indexByURL[$0] } ?? -1
+        if listing.entries.indices.contains(index) { flipMarks([listing.entries[index].url]) }
+        if listing.entries.indices.contains(index + 1) { moveCursor(to: listing.entries[index + 1].url) }
+    }
+
+    /// Marked entries, or the entry under the cursor when nothing is marked.
     var selectedEntries: [FileEntry] {
-        guard !selection.isEmpty else { return [] }
+        guard !selection.isEmpty else { return cursorEntry.map { [$0] } ?? [] }
         let listing = listing
         if selection.count > listing.entries.count / 2 {
             return listing.entries.filter { selection.contains($0.url) }
@@ -223,13 +257,15 @@ final class FolderTab: Identifiable {
             loading = false
             switch result {
             case .success(let listing):
+                let previous = visibleEntries.map(\.url)
                 entries = listing.entries
                 recursiveSkipped = listing.skipped
                 let reconciled = DirectorySelection(selected: selection, cursor: cursorURL, parentSelected: parentSelected,
-                                                     visibleURLs: visibleEntries.map(\.url), hasParent: !recursiveFiles && directory.path != "/")
+                                                     previousURLs: previous, visibleURLs: visibleEntries.map(\.url), hasParent: hasParentRow)
                 selection = reconciled.selected
                 cursorURL = reconciled.cursor
                 parentSelected = reconciled.parentSelected
+                placePendingCursor()
                 if !namePrefix.isEmpty { selectFirstNameMatch() }
                 error = nil
             case .failure(let failure):
@@ -237,8 +273,7 @@ final class FolderTab: Identifiable {
                 entries = []
                 recursiveSkipped = 0
                 selection = []
-                cursorURL = nil
-                parentSelected = !recursiveFiles && directory.path != "/"
+                moveCursor(to: nil)
                 error = failure.localizedDescription
             }
             if let next = pendingRefresh {
@@ -248,21 +283,32 @@ final class FolderTab: Identifiable {
         }
     }
 
+    private func placePendingCursor() {
+        guard let target = pendingCursor else { return }
+        // Listings can report /private/tmp for /tmp, so a plain folder is matched by name.
+        let match = visibleEntries.first {
+            recursiveFiles ? $0.url.path == target.path : $0.name == target.lastPathComponent
+        }
+        if let match { moveCursor(to: match.url) }
+        else if pendingRefresh != nil { return }
+        pendingCursor = nil
+    }
+
     func setRecursiveFiles(_ enabled: Bool, showHidden: Bool) {
         guard remote == nil, enabled != recursiveFiles else { return }
         resetListing()
         recursiveFiles = enabled
-        parentSelected = !enabled && directory.path != "/"
+        parentSelected = hasParentRow
         refresh(showHidden: showHidden)
     }
 
-    func navigate(_ url: URL, showHidden: Bool, recordHistory: Bool = true) {
+    func navigate(_ url: URL, showHidden: Bool, recordHistory: Bool = true, cursor: URL? = nil) {
         if url.isFileURL, remote != nil {
             remote = nil
             localDirectory = nil
             back = []
             forward = []
-            navigate(url, showHidden: showHidden, recordHistory: false)
+            navigate(url, showHidden: showHidden, recordHistory: false, cursor: cursor)
             return
         }
         if !url.isFileURL {
@@ -272,11 +318,16 @@ final class FolderTab: Identifiable {
             back.append(directory)
             forward = []
         }
+        let target = url.isFileURL ? url.standardizedFileURL : url
+        // Going up leaves the cursor on the folder just left.
+        let parent = url.isFileURL ? parentDirectory.standardizedFileURL : parentDirectory
+        let origin = directory.path != "/" && target.path == parent.path ? directory : nil
         resetListing()
-        directory = url.isFileURL ? url.standardizedFileURL : url
+        pendingCursor = cursor ?? origin
+        directory = target
         recursiveFiles = false
         query = ""
-        parentSelected = directory.path != "/"
+        parentSelected = hasParentRow
         refresh(showHidden: showHidden)
     }
 
@@ -290,7 +341,7 @@ final class FolderTab: Identifiable {
         recursiveFiles = false
         directory = session.url(path)
         entries = items.filter { showHidden || !$0.name.hasPrefix(".") }.compactMap { try? FileEntry(session: session, directory: path, item: $0) }
-        parentSelected = path != "/"
+        moveCursor(to: hasParentRow ? nil : visibleEntries.first?.url)
     }
 
     func disconnect(showHidden: Bool) {
@@ -309,6 +360,7 @@ final class FolderTab: Identifiable {
         error = nil
         selection = []
         cursorURL = nil
+        pendingCursor = nil
         entries = []
     }
 
@@ -351,6 +403,7 @@ final class PaneState {
         tab.presentation = current.presentation
         tab.pinned = false
         tab.foldersFirst = current.foldersFirst
+        tab.showParent = current.showParent
         tabs.append(tab)
         selectedID = tab.id
         if let remote = previous.remote, !destination.isFileURL {
@@ -512,6 +565,7 @@ final class CommanderModel {
     func refreshAll() {
         for folder in left.tabs + right.tabs {
             folder.foldersFirst = preferences.foldersFirst
+            folder.showParent = preferences.showParent
             folder.refresh(showHidden: preferences.showHidden)
         }
     }
@@ -522,15 +576,17 @@ final class CommanderModel {
             folder.navigate(item.url, showHidden: preferences.showHidden)
         } else if let remote = folder.remote {
             fetchRemoteFile(remote, path: item.url.path, action: .open)
+        } else if !item.isSymbolicLink, ArchiveFormat(fileName: item.name) != nil {
+            archiveRequest = ArchiveRequest(source: item.url, destination: other.current.remote == nil ? other.current.directory : nil)
         } else if !NSWorkspace.shared.open(item.url) {
             alertMessage = "Soubor se nepodařilo otevřít: \(item.name)"
         }
     }
 
-    func openSelected() { if let item = selected.first { open(item) } }
+    func openSelected() { if let item = cursorEntry { open(item) } }
 
     func preview() {
-        guard let item = selected.first else { message = "Vyberte položku pro náhled."; return }
+        guard let item = cursorEntry else { message = "Vyberte položku pro náhled."; return }
         if let remote = tab.remote { fetchRemoteFile(remote, path: item.url.path, action: .preview); return }
         previewURL = item.url
     }
@@ -661,18 +717,27 @@ final class CommanderModel {
             }
             return
         }
-        guard let name = prompt(title, detail: location.path, initial: "", action: "Vytvořit") else { return }
+        let detail = directory ? location.path + "\n\nLomítko vytvoří vnořené složky, | odděluje více složek." : location.path
+        guard let name = prompt(title, detail: detail, initial: "", action: "Vytvořit") else { return }
+        if directory, let first = name.split(whereSeparator: { "/|".contains($0) }).first {
+            tab.pendingCursor = location.appendingPathComponent(String(first))
+        }
         run(title) {
-            if directory { try FileOperations.createDirectory(named: name, in: location) }
-            else { try FileOperations.createFile(named: name, in: location) }
-            var report = OperationReport(); report.completed = [location.appendingPathComponent(name)]; return report
+            var report = OperationReport()
+            if directory { report.completed = try FileOperations.createDirectories(name, in: location) }
+            else {
+                try FileOperations.createFile(named: name, in: location)
+                report.completed = [location.appendingPathComponent(name)]
+            }
+            return report
         }
     }
 
     func rename() {
-        guard !busy, tab.remote?.isReadOnly != true, selected.count == 1, let item = selected.first,
+        guard !busy, tab.remote?.isReadOnly != true, let item = cursorEntry,
               let name = prompt("Přejmenovat", detail: item.url.path, initial: item.name, action: "Přejmenovat") else { return }
         if let remote = tab.remote {
+            tab.pendingCursor = item.url.deletingLastPathComponent().appendingPathComponent(name)
             run("Přejmenování na serveru") {
                 try RemoteFiles.rename(remote, path: item.url.path, to: name)
                 var report = OperationReport(); report.completed = [item.url]; return report
@@ -807,7 +872,7 @@ final class CommanderModel {
     }
 
     func openSelectedFolder(inNewTab: Bool) {
-        guard selected.count == 1, let item = selected.first, item.isDirectory else { return }
+        guard let item = cursorEntry, item.isDirectory else { return }
         if inNewTab { active.addTab(showHidden: preferences.showHidden, url: item.url); focusRequest += 1 }
         else { openLocation(item.url, from: tab, in: other.current) }
     }

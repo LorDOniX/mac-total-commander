@@ -23,7 +23,7 @@ Předlohy mají některé zkratky obsazené jinak než dosavadní aplikace. Zach
 
 | Akce | Zkratka |
 | --- | --- |
-| Označit/odznačit | Mezerník (dřívější náhled zůstává na F3) |
+| Označit/odznačit | Mezerník, s posunem kurzoru Insert (dřívější náhled zůstává na F3) |
 | Označit vše / odznačit vše | Cmd+A / Cmd+Shift+A |
 | Označit maskou / odznačit maskou / inverze | `+` / `-` / `*` (zejména numerická klávesnice; dostupné vždy i přes menu) |
 | Kopírovat soubory / vložit soubory | Cmd+C / Cmd+V |
@@ -37,7 +37,7 @@ Předlohy mají některé zkratky obsazené jinak než dosavadní aplikace. Zach
 | Kořen | Shift+Delete |
 | Přidat záložku / přehled záložek | Cmd+B / Cmd+Shift+B |
 | Spočítat velikost výběru / aktuální složky | Cmd+Shift+I |
-| Řadit podle přípony, názvu, velikosti, data, práv, vlastníka a skupiny | Cmd+F3 až Cmd+F9 |
+| Řadit podle názvu, přípony, data, velikosti, práv, vlastníka a skupiny | Cmd+F3 až Cmd+F9 |
 | Zavřít okno | F10 |
 
 ## Okna a e-mail

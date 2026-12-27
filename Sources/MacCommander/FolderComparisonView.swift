@@ -37,10 +37,6 @@ struct FolderComparisonRequest: Identifiable {
         let rightMatches = visibleRight.filter { rightNames.contains(Data($0.name.utf8)) }
         left.current.selection = Set(leftMatches.map(\.url))
         right.current.selection = Set(rightMatches.map(\.url))
-        left.current.cursorURL = leftMatches.first?.url
-        right.current.cursorURL = rightMatches.first?.url
-        left.current.parentSelected = false
-        right.current.parentSelected = false
         message = "Vybrané rozdíly · vlevo \(leftMatches.count) · vpravo \(rightMatches.count)"
         return true
     }

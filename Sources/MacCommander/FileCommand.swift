@@ -46,8 +46,8 @@ enum FileCommand: String, CaseIterable, Identifiable {
 
     @MainActor func enabled(in model: CommanderModel) -> Bool {
         switch self {
-        case .rename: !model.busy && model.selected.count == 1 && model.tab.remote?.isReadOnly != true
-        case .preview: !model.busy && !model.selected.isEmpty
+        case .rename: !model.busy && model.cursorEntry != nil && model.tab.remote?.isReadOnly != true
+        case .preview: !model.busy && model.cursorEntry != nil
         case .edit, .trash: !model.busy && !model.selected.isEmpty && model.tab.remote?.isReadOnly != true
         case .copy: model.canTransferSelection && !model.selected.isEmpty
         case .move: model.canTransferSelection && !model.selected.isEmpty && model.tab.remote?.isReadOnly != true

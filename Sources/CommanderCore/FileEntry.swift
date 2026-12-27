@@ -99,6 +99,10 @@ public enum DirectoryReader {
     public static func sorted(_ entries: [FileEntry], by field: SortField, ascending: Bool, foldersFirst: Bool = true) -> [FileEntry] {
         entries.sorted { lhs, rhs in
             if foldersFirst && lhs.isDirectory != rhs.isDirectory { return lhs.isDirectory }
+            // Leading folders keep name order whatever column sorts the files.
+            let byName = foldersFirst && lhs.isDirectory && field != .name
+            let field = byName ? .name : field
+            let ascending = byName || ascending
             let result: ComparisonResult
             switch field {
             case .name: result = lhs.name.localizedStandardCompare(rhs.name)

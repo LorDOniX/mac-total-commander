@@ -60,9 +60,7 @@ struct CommanderView: View {
         }
         .onChange(of: model.preferences.showHidden) { _, _ in model.refreshAll() }
         .onChange(of: model.preferences.foldersFirst) { _, _ in model.refreshAll() }
-        .onChange(of: model.preferences.showParent) { _, visible in
-            if !visible { for tab in model.left.tabs + model.right.tabs { tab.parentSelected = false } }
-        }
+        .onChange(of: model.preferences.showParent) { _, _ in model.refreshAll() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if !model.busy { model.refreshAll() }
         }
@@ -82,7 +80,7 @@ struct CommanderView: View {
         }
         .sheet(isPresented: $model.showSearch) {
             SearchView(root: model.tab.directory) { url in
-                model.tab.navigate(url.deletingLastPathComponent(), showHidden: model.preferences.showHidden)
+                model.tab.navigate(url.deletingLastPathComponent(), showHidden: model.preferences.showHidden, cursor: url)
                 model.showSearch = false
             }
         }
@@ -163,7 +161,7 @@ struct CommanderView: View {
                 CommanderToolButton(icon: "sidebar.left", help: "Strom složek · ⌘J", selected: model.tab.folderTreeVisible) { model.tab.folderTreeVisible.toggle() }
             }
             CommanderToolGroup {
-                tool("pencil", model.preferences.menuLabel("Přejmenovat", for: .rename), color: CommanderStyle.folder, disabled: model.busy || model.selected.count != 1) { model.rename() }
+                tool("pencil", model.preferences.menuLabel("Přejmenovat", for: .rename), color: CommanderStyle.folder, disabled: model.busy || model.cursorEntry == nil) { model.rename() }
                 tool("list.number", "Hromadně přejmenovat · ⌥F6", color: CommanderStyle.folder,
                      disabled: model.busy || model.tab.remote != nil || model.selected.isEmpty) { model.showBatchRename() }
                 tool("doc.on.clipboard", "Kopírovat vybrané cesty · ⌘⇧C", disabled: model.selected.isEmpty) { model.copyPaths() }
@@ -190,15 +188,15 @@ struct CommanderView: View {
     }
 
     private var statusBar: some View {
-        let selected = model.selected
-        let selectedFiles = selected.filter { !$0.isDirectory }
+        let marked = model.tab.selection.isEmpty ? [] : model.selected
+        let markedFiles = marked.filter { !$0.isDirectory }
         return HStack(spacing: 8) {
             if model.busy { ProgressView().controlSize(.small) }
-            Text("\(selected.count) z \(model.tab.visibleEntries.count) vybráno" + (selected.count == 1 ? " – \(selected[0].name)" : ""))
+            Text("\(marked.count) z \(model.tab.visibleEntries.count) označeno" + (model.cursorEntry.map { " – \($0.name)" } ?? ""))
                 .lineLimit(1).fontWeight(.medium)
-            if !selectedFiles.isEmpty {
-                Text("· \(DisplayFormat.size(selectedFiles.reduce(0) { $0 + max(0, $1.size) }, exact: model.preferences.exactSizes))")
-                    .help("Součet velikostí vybraných souborů bez obsahu složek.")
+            if !markedFiles.isEmpty {
+                Text("· \(DisplayFormat.size(markedFiles.reduce(0) { $0 + max(0, $1.size) }, exact: model.preferences.exactSizes))")
+                    .help("Součet velikostí označených souborů bez obsahu složek.")
             }
             if model.busy || model.message != "Připraveno" {
                 Text("· \(model.message)").foregroundStyle(.secondary).lineLimit(1)
@@ -271,20 +269,38 @@ struct CommanderView: View {
         if window.firstResponder is FileListTable || tab.gridFocused {
             if tab.handleNameSearch(event) { return true }
         }
+        if performCommanderShortcut(event.keyCode, flags: flags) { return true }
         guard flags.isEmpty else { return false }
         if let key = FileCommand.functionKey(for: event.keyCode),
            let command = FileCommand.allCases.first(where: { model.preferences.functionKey(for: $0) == key }) {
             command.perform(in: model)
             return true
         }
-        if model.busy && ![48, 36, 76, 51, 49].contains(event.keyCode) { return false }
+        if model.busy && ![48, 36, 76, 51, 49, 114].contains(event.keyCode) { return false }
         switch event.keyCode {
         case 48: model.switchPanel()
         case 36, 76:
             if model.tab.parentSelected && model.preferences.showParent { model.tab.navigate(model.tab.parentDirectory, showHidden: model.preferences.showHidden) }
-            else if !model.busy || model.selected.first?.isDirectory == true { model.openSelected() }
+            else if !model.busy || model.hasSelectedFolder { model.openSelected() }
         case 51: model.tab.navigate(model.tab.parentDirectory, showHidden: model.preferences.showHidden)
         case 49: model.toggleMark()
+        case 114: model.tab.markAndAdvance()
+        default: return false
+        }
+        return true
+    }
+
+    /// Fixed combinations from Total Commander for Windows.
+    private func performCommanderShortcut(_ keyCode: UInt16, flags: NSEvent.ModifierFlags) -> Bool {
+        switch (flags, keyCode) {
+        case (.shift, 97): FileCommand.rename.perform(in: model)
+        case (.option, 96): model.packArchive()
+        case (.option, 98): if model.tab.remote == nil { model.showSearch = true }
+        case (.option, 101): model.unpackArchive()
+        case (.control, 116): if model.tab.directory.path != "/" { model.goParent(.current) }
+        case (.control, 121):
+            let isArchive = model.cursorEntry.map { ArchiveFormat(fileName: $0.name) != nil } ?? false
+            if model.tab.parentSelected || model.hasSelectedFolder || isArchive { model.openFromMenu() }
         default: return false
         }
         return true

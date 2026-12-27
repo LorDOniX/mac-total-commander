@@ -1,21 +1,24 @@
 import Foundation
 
 /// Reconcile by URL, so inserting or sorting rows never changes which files are marked.
+/// The cursor is independent of the marks and moves to a neighbour when its file disappears.
 public struct DirectorySelection: Sendable {
     public let selected: Set<URL>
     public let cursor: URL?
     public let parentSelected: Bool
 
-    public init(selected: Set<URL>, cursor: URL?, parentSelected: Bool, visibleURLs: [URL], hasParent: Bool) {
+    public init(selected: Set<URL>, cursor: URL?, parentSelected: Bool, previousURLs: [URL] = [],
+                visibleURLs: [URL], hasParent: Bool) {
         let available = Set(visibleURLs)
-        var remaining = selected.intersection(available)
-        var parent = parentSelected && hasParent && remaining.isEmpty
-        if !selected.isEmpty && remaining.isEmpty {
-            if hasParent { parent = true }
-            else if let first = visibleURLs.first { remaining = [first] }
+        var next: URL?
+        if let cursor, !(parentSelected && hasParent) {
+            if available.contains(cursor) { next = cursor }
+            else if let index = previousURLs.firstIndex(of: cursor) {
+                next = previousURLs[index...].first(where: available.contains) ?? previousURLs[..<index].last(where: available.contains)
+            }
         }
-        self.selected = remaining
-        self.parentSelected = parent
-        self.cursor = parent ? nil : (cursor.flatMap { available.contains($0) ? $0 : nil } ?? visibleURLs.first { remaining.contains($0) })
+        self.selected = selected.intersection(available)
+        self.parentSelected = next == nil && hasParent
+        self.cursor = next ?? (hasParent ? nil : visibleURLs.first)
     }
 }

@@ -180,6 +180,29 @@ struct FileOperationsTests {
         }
     }
 
+    @Test func createsNestedAndMultipleFolders() throws {
+        try sandbox { root in
+            let created = try FileOperations.createDirectories("a/b/c|d|a", in: root)
+            #expect(created.map(\.path) == ["a/b/c", "d", "a"].map { root.appendingPathComponent($0).path })
+            #expect(created.allSatisfy(FileOperations.exists))
+            for invalid in ["new|", "new|../x", "/new", "new|d"] {
+                #expect(throws: (any Error).self) { try FileOperations.createDirectories(invalid, in: root) }
+            }
+            #expect(!FileOperations.exists(root.appendingPathComponent("new")))
+        }
+    }
+
+    @Test func leadingFoldersStaySortedByName() throws {
+        try sandbox { root in
+            for name in ["b", "a"] { try FileOperations.createDirectory(named: name, in: root) }
+            try Data(count: 10).write(to: root.appendingPathComponent("big"))
+            try Data(count: 1).write(to: root.appendingPathComponent("small"))
+            let entries = try DirectoryReader.read(root, showHidden: false)
+            #expect(DirectoryReader.sorted(entries, by: .size, ascending: false).map(\.name) == ["a", "b", "big", "small"])
+            #expect(DirectoryReader.sorted(entries, by: .name, ascending: false).map(\.name) == ["b", "a", "small", "big"])
+        }
+    }
+
     @Test func hiddenFilesNaturalSortingAndSearch() throws {
         try sandbox { root in
             try FileOperations.createDirectory(named: "z-folder", in: root)

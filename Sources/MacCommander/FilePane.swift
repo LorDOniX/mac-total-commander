@@ -114,7 +114,7 @@ struct FolderContents<TabBar: View>: View {
             path = value.path
             gridAnchor = nil
         }
-        .onChange(of: tab.query) { _, _ in tab.selection.formIntersection(Set(tab.visibleEntries.map(\.url))) }
+        .onChange(of: tab.query) { _, _ in tab.selection.formIntersection(Set(tab.visibleEntries.map(\.url))); tab.keepCursorVisible() }
         .onChange(of: model.focusRequest) { _, _ in if isActive { filesFocused = true } }
         .onChange(of: filesFocused) { _, value in if value { activate() } }
         .onChange(of: model.pathFocusRequest) { _, _ in
@@ -210,13 +210,13 @@ struct FolderContents<TabBar: View>: View {
                 HStack(spacing: 5) {
                     Image(systemName: "magnifyingglass")
                     Text(verbatim: tab.namePrefix).lineLimit(1).truncationMode(.head)
-                    if tab.selection.isEmpty { Text("Bez shody").foregroundStyle(.secondary) }
+                    if !tab.nameMatched { Text("Bez shody").foregroundStyle(.secondary) }
                 }
                 .font(.system(size: 12, weight: .medium))
                 .padding(.horizontal, 6).frame(maxWidth: 200, minHeight: 23, alignment: .leading)
                 .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 4))
                 .accessibilityElement(children: .combine)
-                .help("Backspace smaže znak, Esc zruší výběr, Enter otevře položku.")
+                .help("Backspace smaže znak, Esc ukončí hledání, Enter otevře položku.")
             }
             if tab.loading { ProgressView().controlSize(.mini) }
             if !showTabs {
@@ -280,10 +280,23 @@ struct FolderContents<TabBar: View>: View {
                 .onChange(of: gridParent) { _, parent in
                     if let parent { proxy.scrollTo(parent, anchor: .top) }
                 }
-                .onKeyPress(.leftArrow) { moveGrid(-1); return .handled }
-                .onKeyPress(.rightArrow) { moveGrid(1); return .handled }
-                .onKeyPress(.upArrow) { moveGrid(-max(1, Int((geometry.size.width - 18) / 110))); return .handled }
-                .onKeyPress(.downArrow) { moveGrid(max(1, Int((geometry.size.width - 18) / 110))); return .handled }
+                .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end, .pageUp, .pageDown]) { press in
+                    guard press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
+                    let columns = max(1, Int((geometry.size.width - 18) / 110))
+                    let page = columns * max(1, Int(geometry.size.height / 122))
+                    let shift = press.modifiers.contains(.shift)
+                    switch press.key {
+                    case .leftArrow: moveGrid(-1, mark: shift)
+                    case .rightArrow: moveGrid(1, mark: shift)
+                    case .upArrow: moveGrid(-columns, mark: shift)
+                    case .downArrow: moveGrid(columns, mark: shift)
+                    case .home: moveGrid(-tab.visibleEntries.count - 1, mark: shift, toEdge: true)
+                    case .end: moveGrid(tab.visibleEntries.count + 1, mark: shift, toEdge: true)
+                    case .pageUp: moveGrid(-page)
+                    default: moveGrid(page)
+                    }
+                    return .handled
+                }
                 .onKeyPress("a", phases: .down) { key in
                     guard key.modifiers.contains(.command) else { return .ignored }
                     model.markAll()
@@ -294,7 +307,7 @@ struct FolderContents<TabBar: View>: View {
     }
 
     private func parentTile(_ parent: URL) -> some View {
-        let selected = tab.parentSelected && tab.selection.isEmpty
+        let selected = tab.parentSelected
         let open = {
             navigate(parent)
             filesFocused = true
@@ -302,9 +315,10 @@ struct FolderContents<TabBar: View>: View {
         let select = {
             activate()
             filesFocused = true
+            tab.selection = []
             selectGridParent()
         }
-        return tileLabel("..", selected: selected) {
+        return tileLabel("..", cursor: selected, marked: false) {
             Image(systemName: "arrow.up.circle.fill")
                 .font(.system(size: 32))
                 .foregroundStyle(CommanderStyle.green)
@@ -321,8 +335,9 @@ struct FolderContents<TabBar: View>: View {
     }
 
     private func fileTile(_ item: FileEntry) -> some View {
-        let selected = tab.selection.contains(item.url)
-        let tile = tileLabel(item.name, selected: selected) { FileThumbnail(item: item) }
+        let marked = tab.selection.contains(item.url)
+        let cursor = !tab.parentSelected && tab.cursorURL == item.url
+        let tile = tileLabel(item.name, cursor: cursor, marked: marked) { FileThumbnail(item: item) }
             .onTapGesture(count: 2) { activate(); model.open(item, in: tab) }
             .onTapGesture { activate(); filesFocused = true; selectGrid(item.url) }
             .highPriorityGesture(TapGesture().modifiers(.command).onEnded {
@@ -331,48 +346,49 @@ struct FolderContents<TabBar: View>: View {
             .highPriorityGesture(TapGesture().modifiers(.shift).onEnded {
                 activate(); filesFocused = true; selectGrid(item.url, modifiers: .shift)
             })
-            .contextMenu { contextActions(selected ? tab.selection : [item.url]) }
+            .contextMenu { contextActions(marked ? tab.selection : [item.url], cursor: item.url) }
             .id(item.url)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(item.availability == .local ? item.name : "\(item.name) · \(item.availability.rawValue)")
-            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : [.isButton])
+            .accessibilityLabel((item.availability == .local ? item.name : "\(item.name) · \(item.availability.rawValue)") + (marked ? ", označeno" : ""))
+            .accessibilityAddTraits(marked || cursor ? [.isButton, .isSelected] : [.isButton])
             .accessibilityAction { activate(); filesFocused = true; selectGrid(item.url) }
             .accessibilityAction(named: "Přidat nebo odebrat z výběru") { activate(); selectGrid(item.url, modifiers: .command) }
             .accessibilityAction(named: "Otevřít") { activate(); model.open(item, in: tab) }
         return DraggableFileTile(url: item.url, folder: item.isDirectory && !item.isSymbolicLink, model: model) { tile }
     }
 
-    private func tileLabel<Icon: View>(_ title: String, selected: Bool, @ViewBuilder icon: () -> Icon) -> some View {
+    private func tileLabel<Icon: View>(_ title: String, cursor: Bool, marked: Bool, @ViewBuilder icon: () -> Icon) -> some View {
         VStack(spacing: 6) {
             icon().frame(width: 76, height: 56).accessibilityHidden(true)
             Text(title).font(.system(size: 12)).lineLimit(2).multilineTextAlignment(.center).frame(height: 32)
+                .foregroundStyle(marked ? Color.red : Color.primary)
         }
         .frame(maxWidth: .infinity).padding(8)
-        .background(selected ? Color.accentColor.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? Color.accentColor.opacity(0.65) : .clear))
+        .background(cursor ? Color.accentColor.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(cursor ? Color.accentColor : .clear, lineWidth: 2))
         .contentShape(Rectangle())
     }
 
-    @ViewBuilder private func contextActions(_ urls: Set<URL>) -> some View {
+    @ViewBuilder private func contextActions(_ urls: Set<URL>, cursor: URL) -> some View {
         if !urls.isEmpty {
-            Button("Otevřít") { prepare(urls); model.openSelected() }
-            if urls.count == 1, tab.entries.first(where: { urls.contains($0.url) })?.isDirectory == true {
-                Button("Otevřít v novém tabu") { prepare(urls); model.openSelectedFolder(inNewTab: true) }
-                Button("Otevřít ve druhém panelu") { prepare(urls); model.openSelectedFolder(inNewTab: false) }
+            Button("Otevřít") { prepare(cursor); model.openSelected() }
+            if tab.entries.first(where: { $0.url == cursor })?.isDirectory == true {
+                Button("Otevřít v novém tabu") { prepare(cursor); model.openSelectedFolder(inNewTab: true) }
+                Button("Otevřít ve druhém panelu") { prepare(cursor); model.openSelectedFolder(inNewTab: false) }
             }
             Button("Spočítat velikost…") { activate(); model.calculateSize(Array(urls)) }.disabled(model.busy)
-            Button("Kontrolní součty…") { prepare(urls); model.calculateChecksum() }
+            Button("Kontrolní součty…") { prepare(cursor); model.calculateChecksum() }
                 .disabled(model.busy || tab.remote != nil || !tab.entries.filter { urls.contains($0.url) }.allSatisfy { !$0.isDirectory && !$0.isSymbolicLink })
-            Button(model.preferences.menuLabel("Náhled", for: .preview)) { prepare(urls); model.preview() }
-            Button(model.preferences.menuLabel("Upravit", for: .edit)) { prepare(urls); model.edit() }
+            Button(model.preferences.menuLabel("Náhled", for: .preview)) { prepare(cursor); model.preview() }
+            Button(model.preferences.menuLabel("Upravit", for: .edit)) { prepare(cursor); model.edit() }
             Divider()
-            Button(model.preferences.menuLabel("Kopírovat…", for: .copy)) { prepare(urls); model.transfer(.copy) }.disabled(!model.canTransferSelection)
-            Button(model.preferences.menuLabel("Přesunout…", for: .move)) { prepare(urls); model.transfer(.move) }.disabled(!model.canTransferSelection)
-            Button("Přejmenovat…") { prepare(urls); model.rename() }.disabled(urls.count != 1 || model.busy)
-            Button("Hromadně přejmenovat…") { prepare(urls); model.showBatchRename() }.disabled(model.busy || tab.remote != nil)
-            Button(tab.remote == nil ? model.preferences.menuLabel("Do Koše…", for: .trash) : model.preferences.menuLabel("Smazat ze serveru…", for: .trash)) { prepare(urls); model.trash() }.disabled(model.busy)
+            Button(model.preferences.menuLabel("Kopírovat…", for: .copy)) { prepare(cursor); model.transfer(.copy) }.disabled(!model.canTransferSelection)
+            Button(model.preferences.menuLabel("Přesunout…", for: .move)) { prepare(cursor); model.transfer(.move) }.disabled(!model.canTransferSelection)
+            Button("Přejmenovat…") { prepare(cursor); model.rename() }.disabled(model.busy)
+            Button("Hromadně přejmenovat…") { prepare(cursor); model.showBatchRename() }.disabled(model.busy || tab.remote != nil)
+            Button(tab.remote == nil ? model.preferences.menuLabel("Do Koše…", for: .trash) : model.preferences.menuLabel("Smazat ze serveru…", for: .trash)) { prepare(cursor); model.trash() }.disabled(model.busy)
             Divider()
-            Button("Kopírovat cesty") { prepare(urls); model.copyPaths() }
+            Button("Kopírovat cesty") { prepare(cursor); model.copyPaths() }
             Button("Ukázat ve Finderu") { NSWorkspace.shared.activateFileViewerSelecting(Array(urls)) }.disabled(tab.remote != nil)
         }
         Button(model.preferences.menuLabel("Nová složka…", for: .folder)) { activate(); model.newItem(directory: true) }.disabled(model.busy)
@@ -383,34 +399,31 @@ struct FolderContents<TabBar: View>: View {
 
     private func activate() { model.activeLeft = isLeft }
     private func navigate(_ url: URL) { activate(); tab.navigate(url, showHidden: model.preferences.showHidden) }
-    private func prepare(_ urls: Set<URL>) {
+    private func prepare(_ cursor: URL) {
         activate()
-        tab.selection = urls
-        tab.parentSelected = false
+        if !tab.selection.contains(cursor) { tab.selection = [] }
+        tab.moveCursor(to: cursor)
     }
 
     private func selectGrid(_ url: URL, modifiers: NSEvent.ModifierFlags = []) {
         tab.endNameSearch()
         if modifiers.contains(.command) {
-            if tab.selection.contains(url) { tab.selection.remove(url) } else { tab.selection.insert(url) }
-        } else if modifiers.contains(.shift), let anchor = gridAnchor,
+            tab.flipMarks([url])
+        } else if modifiers.contains(.shift), let anchor = gridAnchor ?? tab.cursorURL,
                   let from = tab.visibleEntries.firstIndex(where: { $0.url == anchor }), let to = tab.visibleEntries.firstIndex(where: { $0.url == url }) {
             tab.selection = Set(tab.visibleEntries[min(from, to)...max(from, to)].map(\.url))
-        } else { tab.selection = [url] }
-        tab.parentSelected = false
-        tab.cursorURL = url
+        } else { tab.selection = [] }
+        tab.moveCursor(to: url)
         if !modifiers.contains(.shift) { gridAnchor = url }
     }
 
     private func selectGridParent() {
         tab.endNameSearch()
-        tab.selection = []
-        tab.cursorURL = nil
-        tab.parentSelected = true
+        tab.moveCursor(to: nil)
         gridAnchor = nil
     }
 
-    private func moveGrid(_ offset: Int) {
+    private func moveGrid(_ offset: Int, mark: Bool = false, toEdge: Bool = false) {
         let listing = tab.listing
         let firstFile = gridParent == nil ? 0 : 1
         let count = firstFile + listing.entries.count
@@ -419,10 +432,18 @@ struct FolderContents<TabBar: View>: View {
             ? 0
             : tab.cursorURL.flatMap { listing.indexByURL[$0] }.map { $0 + firstFile }
         let next = current.map { max(0, min(count - 1, $0 + offset)) } ?? 0
+        if mark, let current {
+            // The item left behind is marked; Home and End include the edge item.
+            let step = next < current ? -1 : 1
+            let end = toEdge ? next + step : (next == current ? current + step : next)
+            tab.flipMarks(stride(from: current, to: end, by: step).filter { $0 >= firstFile }.map { listing.entries[$0 - firstFile].url })
+        }
         if next < firstFile {
             selectGridParent()
         } else {
-            selectGrid(listing.entries[next - firstFile].url)
+            tab.endNameSearch()
+            tab.moveCursor(to: listing.entries[next - firstFile].url)
+            gridAnchor = nil
         }
         activate()
     }

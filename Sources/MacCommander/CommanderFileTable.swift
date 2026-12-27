@@ -14,6 +14,7 @@ struct CommanderFileTable: NSViewRepresentable {
     struct Snapshot {
         let listing: FolderTab.Listing
         let selection: Set<URL>
+        let cursorURL: URL?
         let namePrefix: String
         let parentSelected: Bool
         let active: Bool
@@ -33,6 +34,7 @@ struct CommanderFileTable: NSViewRepresentable {
         @MainActor init(model: CommanderModel, tab: FolderTab, isLeft: Bool) {
             listing = tab.listing
             selection = tab.selection
+            cursorURL = tab.cursorURL
             namePrefix = tab.namePrefix
             parentSelected = tab.parentSelected
             active = model.activeLeft == isLeft
@@ -61,7 +63,8 @@ struct CommanderFileTable: NSViewRepresentable {
         table.gridStyleMask = []
         table.rowHeight = 20
         table.intercellSpacing = NSSize(width: 4, height: 0)
-        table.allowsMultipleSelection = true
+        // The selected row is the cursor; marked files are drawn in red.
+        table.allowsMultipleSelection = false
         table.allowsEmptySelection = true
         table.allowsTypeSelect = false
         table.allowsColumnReordering = false
@@ -76,6 +79,11 @@ struct CommanderFileTable: NSViewRepresentable {
         table.onActivate = { context.coordinator.activate() }
         table.onCopy = { context.coordinator.owner.model.copyFiles() }
         table.onPaste = { context.coordinator.owner.model.pasteFiles() }
+        table.onClick = { context.coordinator.click(row: $0, flags: $1) }
+        table.onMenuClick = { context.coordinator.menuClick(row: $0) }
+        table.onMove = { context.coordinator.markWhileMoving(from: $0, to: $1, toEdge: $2) }
+        table.dragItems = { context.coordinator.markedDragItems(row: $0) }
+        table.dragSource = context.coordinator
         table.setDraggingSourceOperationMask(.copy, forLocal: true)
         table.setDraggingSourceOperationMask(.copy, forLocal: false)
         table.setAccessibilityHelp("Přetažení kopíruje soubory do zvýrazněné složky.")
@@ -146,8 +154,6 @@ struct CommanderFileTable: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.owner = self
         let listing = snapshot.listing
-        let selection = snapshot.selection
-        let parentSelected = snapshot.parentSelected
         let active = snapshot.active
         let format = snapshot.format
         let hasParent = snapshot.showParent && snapshot.directory.path != "/"
@@ -182,23 +188,25 @@ struct CommanderFileTable: NSViewRepresentable {
             table.reloadData()
             if (changedDirectory || changedMode) && table.numberOfRows > 0 { table.scrollRowToVisible(0) }
         }
-        let offset = hasParent ? 1 : 0
-        let selectedIndices = selection.compactMap { listing.indexByURL[$0] }.sorted()
-        var rows = IndexSet(selectedIndices.map { $0 + offset })
-        if hasParent && parentSelected && selection.isEmpty { rows.insert(0) }
+        let rows = coordinator.cursorRows
         // Activation can redraw SwiftUI before AppKit finishes a mouse selection.
         if (!table.isHandlingMouse || changedDirectory) && table.selectedRowIndexes != rows {
             table.selectRowIndexes(rows, byExtendingSelection: false)
         }
-        if !snapshot.namePrefix.isEmpty, let row = rows.first,
-           coordinator.lastPrefix != snapshot.namePrefix || coordinator.lastMatchRow != row {
-            table.scrollRowToVisible(row)
-        }
+        let typed = !snapshot.namePrefix.isEmpty && coordinator.lastPrefix != snapshot.namePrefix
+        let cursorMoved = coordinator.lastCursor != snapshot.cursorURL || coordinator.lastParentSelected != snapshot.parentSelected
+        if let row = rows.first, typed || cursorMoved { table.scrollRowToVisible(row) }
         coordinator.lastPrefix = snapshot.namePrefix
-        coordinator.lastMatchRow = rows.first
+        coordinator.lastCursor = snapshot.cursorURL
+        coordinator.lastParentSelected = snapshot.parentSelected
         let descriptor = NSSortDescriptor(key: snapshot.sort.rawValue, ascending: snapshot.ascending)
         if table.sortDescriptors != [descriptor] { table.sortDescriptors = [descriptor] }
-        table.enumerateAvailableRowViews { row, _ in row.isEmphasized = active; row.needsDisplay = true }
+        table.enumerateAvailableRowViews { row, index in
+            row.isEmphasized = active
+            row.needsDisplay = true
+            let marked = coordinator.isMarked(row: index)
+            for column in 0..<row.numberOfColumns { (row.view(atColumn: column) as? FileListCell)?.marked = marked }
+        }
         let focusRequest = snapshot.focusRequest
         if changedDirectory || coordinator.focusRequest != focusRequest {
             coordinator.focusRequest = focusRequest
@@ -213,7 +221,7 @@ struct CommanderFileTable: NSViewRepresentable {
 
     struct Format: Equatable { var exact = false; var iso = false }
 
-    @MainActor final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
+    @MainActor final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate, NSDraggingSource {
         var owner: CommanderFileTable
         weak var table: FileListTable?
         var entries: [FileEntry] = []
@@ -226,7 +234,9 @@ struct CommanderFileTable: NSViewRepresentable {
         var folderSizesRevision: UUID?
         var updating = false
         var lastPrefix = ""
-        var lastMatchRow: Int?
+        var lastCursor: URL?
+        var lastParentSelected = false
+        var markAnchor: URL?
         var focusRequest = 0
 
         init(owner: CommanderFileTable) { self.owner = owner; focusRequest = owner.snapshot.focusRequest }
@@ -236,6 +246,63 @@ struct CommanderFileTable: NSViewRepresentable {
             return entries.indices.contains(index) ? entries[index] : nil
         }
         func numberOfRows(in tableView: NSTableView) -> Int { entries.count + (hasParent ? 1 : 0) }
+
+        var cursorRows: IndexSet {
+            let offset = hasParent ? 1 : 0
+            if owner.tab.parentSelected { return hasParent ? [0] : [] }
+            let row = owner.tab.cursorURL.flatMap { owner.snapshot.listing.indexByURL[$0] }.map { $0 + offset }
+            return row.map { [$0] } ?? []
+        }
+
+        func isMarked(row: Int) -> Bool { entry(at: row).map { owner.tab.selection.contains($0.url) } ?? false }
+
+        func click(row: Int, flags: NSEvent.ModifierFlags) {
+            guard row >= 0 else { return }
+            let tab = owner.tab
+            let url = entry(at: row)?.url
+            if flags.contains(.command) {
+                if let url { tab.flipMarks([url]) }
+            } else if flags.contains(.shift) {
+                let anchor = markAnchor.flatMap { owner.snapshot.listing.indexByURL[$0] }.map { $0 + (hasParent ? 1 : 0) }
+                let from = anchor ?? cursorRows.first ?? row
+                tab.selection = Set((min(from, row)...max(from, row)).compactMap { entry(at: $0)?.url })
+                return
+            } else { tab.selection = [] }
+            markAnchor = url
+        }
+
+        func menuClick(row: Int) {
+            guard row >= 0 else { return }
+            if !isMarked(row: row) { owner.tab.selection = [] }
+            markAnchor = nil
+        }
+
+        func markWhileMoving(from: Int, to: Int, toEdge: Bool) {
+            let rows = toEdge ? Array(from <= to ? stride(from: from, through: to, by: 1) : stride(from: from, through: to, by: -1)) : [from]
+            owner.tab.flipMarks(rows.compactMap { entry(at: $0)?.url })
+        }
+
+        func markedDragItems(row: Int) -> [NSDraggingItem] {
+            guard isMarked(row: row), owner.tab.selection.count > 1, owner.model.canAddTransfer, let table else { return [] }
+            let marked = entries.enumerated().filter { owner.tab.selection.contains($0.element.url) && $0.element.url.isFileURL }
+            owner.model.message = "Přetahuji: \(marked.count)"
+            let visible = table.rows(in: table.visibleRect)
+            return marked.map { index, item in
+                let itemRow = index + (hasParent ? 1 : 0)
+                let bounds = table.rect(ofRow: visible.contains(itemRow) ? itemRow : row)
+                let drag = NSDraggingItem(pasteboardWriter: item.url as NSURL)
+                drag.setDraggingFrame(NSRect(x: bounds.minX + 4, y: bounds.minY + 2, width: 16, height: 16),
+                                      contents: item.isDirectory ? FileIcons.folder : FileIcons.image(for: item))
+                return drag
+            }
+        }
+
+        func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .copy }
+        func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) { dragEnded(operation) }
+
+        private func dragEnded(_ operation: NSDragOperation) {
+            if operation.isEmpty && owner.model.message.hasPrefix("Přetahuji:") { owner.model.message = "Přetažení zrušeno" }
+        }
 
         func reloadFolderSize(_ url: URL) {
             guard let table, let index = owner.snapshot.listing.indexByURL[url] else { return }
@@ -269,10 +336,11 @@ struct CommanderFileTable: NSViewRepresentable {
             text.stringValue = ""
             text.alignment = .natural
             text.setAccessibilityLabel(nil)
+            cell.accessibleName = nil
             switch column.identifier.rawValue {
             case "name":
                 text.stringValue = item?.name ?? ".."
-                text.setAccessibilityLabel(item?.name ?? "Nadřazená složka")
+                cell.accessibleName = item?.name ?? "Nadřazená složka"
             case "size":
                 text.stringValue = item.map { $0.isDirectory ? "<DIR>" : DisplayFormat.size($0.size, exact: format.exact) } ?? "<DIR>"
                 text.alignment = .right
@@ -299,7 +367,7 @@ struct CommanderFileTable: NSViewRepresentable {
             default: break
             }
             cell.baseColor = item?.name.hasPrefix(".") == true ? .secondaryLabelColor : .labelColor
-            text.textColor = cell.baseColor
+            cell.marked = isMarked(row: row)
             cell.toolTip = item.map { $0.availability == .local ? $0.url.path : "\($0.url.path) · \($0.availability.rawValue)" } ?? "Nadřazená složka"
             return cell
         }
@@ -312,12 +380,17 @@ struct CommanderFileTable: NSViewRepresentable {
 
         func tableViewSelectionDidChange(_ notification: Notification) {
             guard !updating, let table else { return }
+            guard table.selectedRow >= 0 else {
+                // A click below the last row must not lose the cursor.
+                updating = true
+                table.selectRowIndexes(cursorRows, byExtendingSelection: false)
+                updating = false
+                return
+            }
             activate()
             owner.tab.endNameSearch()
-            let urls = Set(table.selectedRowIndexes.compactMap { entry(at: $0)?.url })
-            owner.tab.selection = urls
-            owner.tab.cursorURL = entry(at: table.selectedRow)?.url
-            owner.tab.parentSelected = hasParent && table.selectedRowIndexes.contains(0) && urls.isEmpty
+            if !table.isHandlingMouse { markAnchor = nil }
+            owner.tab.moveCursor(to: entry(at: table.selectedRow)?.url)
         }
 
         func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
@@ -344,14 +417,10 @@ struct CommanderFileTable: NSViewRepresentable {
 
         func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, willBeginAt screenPoint: NSPoint, forRowIndexes rowIndexes: IndexSet) {
             activate()
-            owner.tab.selection = Set(rowIndexes.compactMap { entry(at: $0)?.url })
-            owner.tab.parentSelected = false
         }
 
         func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-            if operation.isEmpty && owner.model.message.hasPrefix("Přetahuji:") {
-                owner.model.message = "Přetažení zrušeno"
-            }
+            dragEnded(operation)
         }
 
         func menuNeedsUpdate(_ menu: NSMenu) {
@@ -363,9 +432,9 @@ struct CommanderFileTable: NSViewRepresentable {
                 menu.addItem(item)
             }
             menu.autoenablesItems = false
-            if !owner.tab.selection.isEmpty {
+            if !model.selected.isEmpty {
                 add("Otevřít", "open")
-                if model.selected.count == 1, model.selected.first?.isDirectory == true {
+                if model.hasSelectedFolder {
                     add("Otevřít v novém tabu", "newTab")
                     add("Otevřít ve druhém panelu", "otherPanel")
                 }
@@ -376,7 +445,7 @@ struct CommanderFileTable: NSViewRepresentable {
                 menu.addItem(.separator())
                 add(model.preferences.menuLabel("Kopírovat…", for: .copy), "copy", enabled: model.canTransferSelection)
                 add(model.preferences.menuLabel("Přesunout…", for: .move), "move", enabled: model.canTransferSelection)
-                add(model.preferences.menuLabel("Přejmenovat…", for: .rename), "rename", enabled: !model.busy && model.selected.count == 1)
+                add(model.preferences.menuLabel("Přejmenovat…", for: .rename), "rename", enabled: !model.busy && model.cursorEntry != nil)
                 add("Hromadně přejmenovat…", "batchRename", enabled: !model.busy && owner.tab.remote == nil)
                 add(owner.tab.remote == nil ? model.preferences.menuLabel("Do Koše…", for: .trash) : model.preferences.menuLabel("Smazat ze serveru…", for: .trash), "trash", enabled: !model.busy)
                 menu.addItem(.separator())
@@ -410,8 +479,8 @@ struct CommanderFileTable: NSViewRepresentable {
             case "finder": NSWorkspace.shared.activateFileViewerSelecting(model.selected.map(\.url))
             case "folder": model.newItem(directory: true)
             case "file": model.newItem(directory: false)
-            case "all": owner.tab.selection = Set(entries.map(\.url)); owner.tab.parentSelected = false
-            case "invert": owner.tab.selection = Set(entries.map(\.url)).subtracting(owner.tab.selection); owner.tab.parentSelected = false
+            case "all": model.markAll()
+            case "invert": model.invertSelection()
             default: break
             }
         }
@@ -472,19 +541,71 @@ final class FileListTable: NSTableView {
     var onPaste: (() -> Void)?
     @objc func copy(_ sender: Any?) { onCopy?() }
     @objc func paste(_ sender: Any?) { onPaste?() }
+    var onClick: ((Int, NSEvent.ModifierFlags) -> Void)?
+    var onMenuClick: ((Int) -> Void)?
+    var onMove: ((Int, Int, Bool) -> Void)?
+    var dragItems: ((Int) -> [NSDraggingItem])?
+    weak var dragSource: (any NSDraggingSource)?
     var isHandlingMouse = false
     override func becomeFirstResponder() -> Bool { onActivate?(); return super.becomeFirstResponder() }
     override func mouseDown(with event: NSEvent) {
         isHandlingMouse = true
         defer { isHandlingMouse = false }
         onActivate?()
+        let row = self.row(at: convert(event.locationInWindow, from: nil))
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if event.clickCount == 1, !flags.contains(.control) {
+            // AppKit drags only the selected row, so a marked group starts its own session.
+            if flags.isEmpty, let dragSource, let items = dragItems?(row), !items.isEmpty {
+                if waitsForDrag(from: event) {
+                    beginDraggingSession(with: items, event: event, source: dragSource)
+                } else {
+                    onClick?(row, flags)
+                    selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+                }
+                return
+            }
+            onClick?(row, flags)
+        }
         super.mouseDown(with: event)
     }
+
+    private func waitsForDrag(from event: NSEvent) -> Bool {
+        while let next = window?.nextEvent(matching: [.leftMouseUp, .leftMouseDragged]) {
+            if next.type == .leftMouseUp { return false }
+            let start = event.locationInWindow, point = next.locationInWindow
+            if hypot(point.x - start.x, point.y - start.y) > 4 { return true }
+        }
+        return false
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        let page = max(1, rows(in: visibleRect).length - 1)
+        let current = max(0, selectedRow)
+        let shift = flags == .shift
+        let target: Int? = switch event.keyCode {
+        case 125 where shift: current + 1
+        case 126 where shift: current - 1
+        case 115 where shift || flags.isEmpty: 0
+        case 119 where shift || flags.isEmpty: numberOfRows - 1
+        case 116 where flags.isEmpty: current - page
+        case 121 where flags.isEmpty: current + page
+        default: nil
+        }
+        guard let target, numberOfRows > 0 else { super.keyDown(with: event); return }
+        let row = min(max(target, 0), numberOfRows - 1)
+        if shift { onMove?(current, row, event.keyCode == 115 || event.keyCode == 119) }
+        selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        scrollRowToVisible(row)
+    }
+
     override func rightMouseDown(with event: NSEvent) {
         isHandlingMouse = true
         defer { isHandlingMouse = false }
         onActivate?()
         let row = self.row(at: convert(event.locationInWindow, from: nil))
+        onMenuClick?(row)
         if row >= 0 && !isRowSelected(row) { selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
         super.rightMouseDown(with: event)
     }
@@ -501,6 +622,13 @@ private final class FileListRow: NSTableRowView {
 private final class FileListCell: NSTableCellView {
     let label = NSTextField(labelWithString: "")
     var baseColor: NSColor = .labelColor
+    var accessibleName: String?
+    var marked = false {
+        didSet {
+            updateColor()
+            if let accessibleName { label.setAccessibilityLabel(marked ? "\(accessibleName), označeno" : accessibleName) }
+        }
+    }
 
     init() {
         super.init(frame: .zero)
@@ -520,6 +648,11 @@ private final class FileListCell: NSTableCellView {
     required init?(coder: NSCoder) { fatalError("FileListCell is created programmatically") }
 
     override var backgroundStyle: NSView.BackgroundStyle {
-        didSet { textField?.textColor = backgroundStyle == .emphasized ? .white : baseColor }
+        didSet { updateColor() }
+    }
+
+    private func updateColor() {
+        if backgroundStyle == .emphasized { label.textColor = marked ? .systemYellow : .white }
+        else { label.textColor = marked ? .systemRed : baseColor }
     }
 }

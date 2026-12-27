@@ -25,20 +25,21 @@ import Testing
         tab.iconView = iconView
         tab.entries = try [FileEntry(url: file), FileEntry(url: folder)]
         #expect(tab.parentSelected)
+        tab.selection = [file]
         #expect(try tab.handleNameSearch(key("C", flags: .shift)))
-        #expect(tab.cursorURL == folder && tab.selection == [folder] && !tab.parentSelected)
+        #expect(tab.cursorURL == folder && tab.selection == [file] && !tab.parentSelected)
         for character in "esta d" { _ = try tab.handleNameSearch(key(String(character))) }
         #expect(tab.cursorURL == file && tab.selection == [file])
         #expect(tab.visibleEntries.count == 2)
         _ = try tab.handleNameSearch(key("x"))
-        #expect(tab.cursorURL == nil && tab.selection.isEmpty && !tab.parentSelected)
+        #expect(tab.cursorURL == file && !tab.nameMatched)
         _ = try tab.handleNameSearch(key("\u{7f}", code: 51))
-        #expect(tab.selection == [file])
+        #expect(tab.cursorURL == file && tab.nameMatched)
         _ = try tab.handleNameSearch(key("\u{1b}", code: 53))
-        #expect(tab.namePrefix.isEmpty && tab.selection.isEmpty && tab.cursorURL == nil)
+        #expect(tab.namePrefix.isEmpty && tab.selection == [file] && tab.cursorURL == file)
         tab.query = "dom"
         _ = try tab.handleNameSearch(key("c"))
-        #expect(tab.selection == [file])
+        #expect(tab.cursorURL == file)
         _ = try tab.handleNameSearch(key("\u{1b}", code: 53))
         #expect(tab.query == "dom")
         tab.query = ""
