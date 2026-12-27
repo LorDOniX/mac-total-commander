@@ -82,6 +82,7 @@ final class FolderTab: Identifiable {
     var directory: URL
     private(set) var remote: RemoteSession?
     private var localDirectory: URL?
+    @ObservationIgnored private var localBack: [URL] = []
     var sessionDirectory: URL { localDirectory ?? directory }
     var location: FileLocation { fileLocation(directory) }
 
@@ -91,11 +92,25 @@ final class FolderTab: Identifiable {
     }
 
     var parentDirectory: URL {
+        if let archive = remote?.archiveURL, directory.path == "/" { return archive.deletingLastPathComponent() }
         if let remote { return remote.url(RemotePath.parent(directory.path)) }
         return directory.deletingLastPathComponent()
     }
+    var hasParentDirectory: Bool { directory.path != "/" || remote?.archiveURL != nil }
+
+    /// Path for display and typing; inside an archive it starts with the archive file.
+    func displayPath(_ url: URL) -> String {
+        guard let archive = remote?.archiveURL, !url.isFileURL else { return url.path }
+        return archive.path + (url.path == "/" ? "" : url.path)
+    }
 
     func resolveDirectory(_ path: String) throws -> URL {
+        if let remote, let archive = remote.archiveURL, path.hasPrefix("/") || path.hasPrefix("~") {
+            if path == archive.path || path.hasPrefix(archive.path + "/") {
+                return remote.url(try RemotePath.resolve("/" + path.dropFirst(archive.path.count)))
+            }
+            return try DirectoryReader.directory(at: path, relativeTo: sessionDirectory)
+        }
         if let remote { return remote.url(try RemotePath.resolve(path, relativeTo: directory.path)) }
         return try DirectoryReader.directory(at: path, relativeTo: directory)
     }
@@ -121,7 +136,7 @@ final class FolderTab: Identifiable {
     var showParent = true
     var cursorURL: URL?
     @ObservationIgnored var pendingCursor: URL?
-    var hasParentRow: Bool { showParent && !recursiveFiles && directory.path != "/" }
+    var hasParentRow: Bool { showParent && !recursiveFiles && hasParentDirectory }
     var loading = false
     var error: String?
     var back: [URL] = []
@@ -303,12 +318,21 @@ final class FolderTab: Identifiable {
     }
 
     func navigate(_ url: URL, showHidden: Bool, recordHistory: Bool = true, cursor: URL? = nil) {
-        if url.isFileURL, remote != nil {
+        if url.isFileURL, let source = remote {
+            let local = sessionDirectory
+            let target = url.standardizedFileURL
+            var origin: URL?
+            back = []
+            if let archive = source.archiveURL {
+                back = localBack + (target.path == local.path ? [] : [local])
+                if target.path == archive.deletingLastPathComponent().standardizedFileURL.path { origin = archive }
+            }
             remote = nil
             localDirectory = nil
-            back = []
+            localBack = []
             forward = []
-            navigate(url, showHidden: showHidden, recordHistory: false, cursor: cursor)
+            directory = target
+            navigate(url, showHidden: showHidden, recordHistory: false, cursor: cursor ?? origin)
             return
         }
         if !url.isFileURL {
@@ -332,10 +356,11 @@ final class FolderTab: Identifiable {
     }
 
     func connect(_ session: RemoteSession, path: String, items: [RemoteItem], showHidden: Bool) {
-        if remote == nil { localDirectory = directory }
+        if remote == nil { localDirectory = directory; localBack = back }
         resetListing()
         remote = session
-        back = []
+        // Going back from an archive returns to the local folder.
+        back = session.archiveURL == nil ? [] : [sessionDirectory]
         forward = []
         query = ""
         recursiveFiles = false
@@ -577,7 +602,7 @@ final class CommanderModel {
         } else if let remote = folder.remote {
             fetchRemoteFile(remote, path: item.url.path, action: .open)
         } else if !item.isSymbolicLink, ArchiveFormat(fileName: item.name) != nil {
-            archiveRequest = ArchiveRequest(source: item.url, destination: other.current.remote == nil ? other.current.directory : nil)
+            openArchive(item.url, in: folder)
         } else if !NSWorkspace.shared.open(item.url) {
             alertMessage = "Soubor se nepodařilo otevřít: \(item.name)"
         }
@@ -768,6 +793,42 @@ final class CommanderModel {
     }
     var canUnpackArchive: Bool { selectedArchive != nil && other.current.remote == nil }
 
+    func openArchive(_ archive: URL, in folder: FolderTab) {
+        let origin = folder.directory
+        let limit = preferences.archiveLimitBytes
+        let status = "Načítám archiv…"
+        if !busy { message = status }
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try RemoteSession(archive: archive, maximumBytes: limit) }
+            }.value
+            if message == status { message = "Připraveno" }
+            // The panel may have moved elsewhere while the archive was being read.
+            guard folder.directory == origin else { return }
+            do {
+                var session = try result.get()
+                if session.needsArchivePassword {
+                    guard let password = askArchivePassword(archive.lastPathComponent) else { return }
+                    if !password.isEmpty { session = try session.unlocked(with: password) }
+                }
+                folder.connect(session, path: "/", items: [], showHidden: preferences.showHidden)
+                folder.refresh(showHidden: preferences.showHidden)
+            } catch { alertMessage = error.localizedDescription }
+        }
+    }
+
+    private func askArchivePassword(_ name: String) -> String? {
+        let alert = NSAlert()
+        alert.messageText = "Archiv je chráněný heslem"
+        alert.informativeText = "\(name)\nBez hesla půjde zobrazit jen seznam souborů."
+        alert.addButton(withTitle: "Otevřít")
+        alert.addButton(withTitle: "Zrušit")
+        let field = archivePasswordField("Heslo archivu")
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        return alert.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
+    }
+
     func browseArchive() {
         if let item = selectedArchive {
             archiveRequest = ArchiveRequest(source: item.url, destination: other.current.remote == nil ? other.current.directory : nil)
@@ -852,7 +913,7 @@ final class CommanderModel {
 
     func copyPaths() {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(selected.map { $0.url.path }.joined(separator: "\n"), forType: .string)
+        NSPasteboard.general.setString(selected.map { tab.displayPath($0.url) }.joined(separator: "\n"), forType: .string)
         message = "Cesty zkopírovány"
     }
 

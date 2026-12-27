@@ -59,6 +59,7 @@ enum ServerProfiles {
 extension CommanderModel {
     var canTransferSelection: Bool {
         guard other.current.remote?.isReadOnly != true else { return false }
+        if tab.remote?.archiveURL != nil && other.current.remote != nil { return false }
         return tab.remote != nil || other.current.remote != nil ? !busy : canAddTransfer
     }
 
@@ -83,7 +84,7 @@ extension CommanderModel {
     }
 
     func transferRemote(_ kind: TransferKind) {
-        guard !busy, !selected.isEmpty, other.current.remote?.isReadOnly != true,
+        guard canTransferSelection, !selected.isEmpty,
               kind != .move || tab.remote?.isReadOnly != true else { return }
         let sources = selected.map { tab.fileLocation($0.url) }
         let destination = other.current
@@ -121,7 +122,8 @@ extension CommanderModel {
             return
         }
         busy = true
-        message = "Stahuji soubor ze serveru…"
+        let archive = session.archiveURL != nil
+        message = archive ? "Rozbaluji soubor…" : "Stahuji soubor ze serveru…"
         Task {
             let result = await Task.detached(priority: .userInitiated) { Result { try RemoteFiles.checkout(session, path: path) } }.value
             busy = false
@@ -132,9 +134,9 @@ extension CommanderModel {
                 case .open: NSWorkspace.shared.open(edit.localURL)
                 case .edit: remoteEdits.append(edit); openRemoteEditor(edit); showRemoteEdits = true
                 }
-                message = "Soubor stažený."
+                message = archive ? "Soubor rozbalený." : "Soubor stažený."
             case .failure(let error):
-                message = "Stažení selhalo."
+                message = archive ? "Rozbalení selhalo." : "Stažení selhalo."
                 alertMessage = error.localizedDescription
             }
             runNextTransfer()

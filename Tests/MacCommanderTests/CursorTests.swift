@@ -79,13 +79,40 @@ import Testing
         }
     }
 
-    @Test func enterBrowsesArchives() async throws {
+    @Test func archiveOpensAsAFolderAndReturnsToItself() async throws {
         try await withFolder { root in
             let archive = root.appendingPathComponent("files.zip")
-            try Data().write(to: archive)
+            let folder = root.appendingPathComponent("folder")
+            try Data("nested".utf8).write(to: folder.appendingPathComponent("nested.txt"))
+            try FileOperations.pack([folder], to: archive, format: .zip)
             let model = CommanderModel()
-            model.open(try FileEntry(url: archive))
-            #expect(model.archiveRequest?.source == archive)
+            model.left = PaneState(paths: [folder.path])
+            model.right = PaneState(paths: [root.path])
+            model.activeLeft = true
+            let tab = model.tab
+            tab.navigate(root, showHidden: false)
+            try await loaded(tab)
+            model.open(try #require(tab.visibleEntries.first { $0.name == "files.zip" }))
+            for _ in 0..<500 where tab.remote == nil { try await Task.sleep(for: .milliseconds(10)) }
+            try await loaded(tab)
+            // The listing may report the temporary folder under /private.
+            let path = try #require(tab.remote?.archiveURL?.path)
+            #expect(path.hasSuffix(archive.path) && tab.parentSelected)
+            #expect(tab.visibleEntries.map(\.name) == ["folder"])
+            #expect(tab.displayPath(tab.directory) == path && tab.sessionDirectory.lastPathComponent == root.lastPathComponent)
+            tab.moveCursor(to: tab.visibleEntries.first?.url)
+            #expect(FileCommand.copy.enabled(in: model))
+            for command in [FileCommand.move, .rename, .trash, .edit, .folder] { #expect(!command.enabled(in: model)) }
+            tab.navigate(try tab.resolveDirectory(path + "/folder"), showHidden: false)
+            try await loaded(tab)
+            #expect(tab.visibleEntries.map(\.name) == ["nested.txt"])
+            tab.navigate(tab.parentDirectory, showHidden: false)
+            try await loaded(tab)
+            #expect(tab.cursorEntry?.name == "folder")
+            tab.navigate(tab.parentDirectory, showHidden: false)
+            try await loaded(tab)
+            #expect(tab.remote == nil && tab.directory.lastPathComponent == root.lastPathComponent && tab.cursorEntry?.name == "files.zip")
+            #expect(tab.back.map(\.lastPathComponent) == ["folder"])
         }
     }
 

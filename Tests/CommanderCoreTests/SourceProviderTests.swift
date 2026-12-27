@@ -32,6 +32,71 @@ struct SourceProviderTests {
         #expect(try archive.entries(in: folder.url, showHidden: true).count == 2)
     }
 
+    @Test func archiveSessionIsReadOnlyAndExtractsChosenMembers() throws {
+        try FileOperationsTests().sandbox { root in
+            let folder = root.appendingPathComponent("složka/inner", isDirectory: true)
+            let target = root.appendingPathComponent("target")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
+            try Data("one".utf8).write(to: folder.appendingPathComponent("one.txt"))
+            let loose = root.appendingPathComponent("loose.txt")
+            let other = root.appendingPathComponent("other.txt")
+            for file in [loose, other] { try Data(file.lastPathComponent.utf8).write(to: file) }
+            for format in [ArchiveFormat.zip, .sevenZip, .gzipTar] {
+                let archive = root.appendingPathComponent("test." + format.fileExtension)
+                try FileOperations.pack([folder.deletingLastPathComponent(), loose, other], to: archive, format: format)
+                let session = try RemoteSession(archive: archive)
+                #expect(session.isReadOnly && !session.needsArchivePassword && session.archiveURL == archive)
+                #expect(Set(try session.list("/").map(\.name)) == ["složka", "loose.txt", "other.txt"])
+                #expect(try session.list("/složka/inner").map(\.name) == ["one.txt"])
+                #expect(throws: (any Error).self) { try session.list("/missing") }
+                let chosen = ["/složka", "/loose.txt"].map { FileLocation.remote(session, $0) }
+                #expect(throws: (any Error).self) { try RemoteFiles.transfer(chosen, to: .local(target), kind: .move, collision: .skip) }
+                let report = try RemoteFiles.transfer(chosen, to: .local(target), kind: .copy, collision: .skip)
+                #expect(report.completed.map(\.path) == ["/složka", "/loose.txt"] && report.failures.isEmpty)
+                #expect(try String(contentsOf: target.appendingPathComponent("složka/inner/one.txt"), encoding: .utf8) == "one")
+                #expect(Set(try FileManager.default.contentsOfDirectory(atPath: target.path)) == ["složka", "loose.txt"])
+                try Data("mine".utf8).write(to: target.appendingPathComponent("loose.txt"))
+                #expect(try RemoteFiles.transfer(chosen, to: .local(target), kind: .copy, collision: .skip).skipped.count == 2)
+                #expect(try RemoteFiles.transfer(chosen, to: .local(target), kind: .copy, collision: .keepBoth).completed.count == 2)
+                #expect(try String(contentsOf: target.appendingPathComponent("loose.txt"), encoding: .utf8) == "mine")
+                #expect(try String(contentsOf: target.appendingPathComponent("loose (2).txt"), encoding: .utf8) == "loose.txt")
+                let preview = try RemoteFiles.checkout(session, path: "/složka/inner/one.txt")
+                defer { try? FileManager.default.removeItem(at: preview.localURL.deletingLastPathComponent()) }
+                #expect(try String(contentsOf: preview.localURL, encoding: .utf8) == "one")
+                for item in try FileManager.default.contentsOfDirectory(at: target, includingPropertiesForKeys: nil) {
+                    try FileManager.default.removeItem(at: item)
+                }
+                try Data("changed".utf8).write(to: archive)
+                #expect(throws: (any Error).self) { try session.list("/") }
+            }
+        }
+    }
+
+    @Test func protectedArchiveAsksForItsPassword() throws {
+        try FileOperationsTests().sandbox { root in
+            let file = root.appendingPathComponent("secret.txt")
+            let target = root.appendingPathComponent("target")
+            try Data("secret".utf8).write(to: file)
+            try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
+            let archive = root.appendingPathComponent("protected.zip")
+            try FileOperations.pack([file], to: archive, format: .zip, password: "klíč")
+            let locked = try RemoteSession(archive: archive)
+            #expect(locked.needsArchivePassword)
+            #expect(try locked.list("/").map(\.name) == ["secret.txt"])
+            #expect(throws: (any Error).self) {
+                try RemoteFiles.transfer([.remote(locked, "/secret.txt")], to: .local(target), kind: .copy, collision: .skip)
+            }
+            #expect(try FileManager.default.contentsOfDirectory(atPath: target.path).isEmpty)
+            let session = try locked.unlocked(with: "klíč")
+            let report = try RemoteFiles.transfer([.remote(session, "/secret.txt")], to: .local(target), kind: .copy, collision: .skip)
+            #expect(!session.needsArchivePassword && report.completed.count == 1)
+            let preview = try RemoteFiles.checkout(session, path: "/secret.txt")
+            defer { try? FileManager.default.removeItem(at: preview.localURL.deletingLastPathComponent()) }
+            #expect(try String(contentsOf: preview.localURL, encoding: .utf8) == "secret")
+        }
+    }
+
     @Test func adbPreservesNamesAndReportsAuthorization() throws {
         let devices = AndroidDevice.parse(Data("List of devices attached\nABC\tdevice model:Pixel_8\nXYZ\tunauthorized\n".utf8))
         #expect(devices.map(\.authorized) == [true, false])

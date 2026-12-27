@@ -197,7 +197,7 @@ struct CommanderCommands: Commands {
         Button("Go back") { model.tab.goBack(showHidden: model.preferences.showHidden) }.keyboardShortcut("[").disabled(model.tab.back.isEmpty)
         Button("Go forward") { model.tab.goForward(showHidden: model.preferences.showHidden) }.keyboardShortcut("]").disabled(model.tab.forward.isEmpty)
         Divider()
-        Button("Go to parent") { model.goParent(.current) }.keyboardShortcut(.delete, modifiers: []).disabled(model.tab.directory.path == "/")
+        Button("Go to parent") { model.goParent(.current) }.keyboardShortcut(.delete, modifiers: []).disabled(!model.tab.hasParentDirectory)
         Button("Go to parent in other panel") { model.goParent(.other) }.keyboardShortcut(.delete, modifiers: [.command, .option])
         Button("Go to parent in both panels") { model.goParent(.both) }.keyboardShortcut(.delete, modifiers: [.command, .option, .shift])
         Button("Go to root") { model.tab.navigate(model.tab.remote?.url("/") ?? URL(fileURLWithPath: "/"), showHidden: model.preferences.showHidden) }.keyboardShortcut(.delete, modifiers: [.shift])
@@ -207,7 +207,7 @@ struct CommanderCommands: Commands {
         Button("Edit path") { model.pathFocusRequest += 1 }.keyboardShortcut("l")
         Button("Connect to server…") { model.showServers = true }.keyboardShortcut("k").disabled(model.busy)
         Button("Show open connections…") { model.showServers = true }.keyboardShortcut("k", modifiers: [.command, .shift])
-        Button("Disconnect") { model.disconnect(model.tab) }.disabled(model.busy || model.tab.remote == nil)
+        Button("Disconnect") { model.disconnect(model.tab) }.disabled(model.busy || model.tab.remote == nil || model.tab.remote?.archiveURL != nil)
         Button("Remote file edits…") { model.showRemoteEdits = true }.disabled(model.remoteEdits.isEmpty)
         Divider()
         Menu("Quick lists") {

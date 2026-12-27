@@ -172,6 +172,74 @@ public enum FileOperations {
         try publishArchive(output, to: target)
     }
 
+    /// Extracts the chosen files and folders in one pass over the archive. Nothing is published until all of it is read.
+    static func extractArchiveMembers(_ paths: [String], from archive: URL, to directory: URL, collision: TransferCollision,
+                                      password: String?, maximumBytes: Int64?, identify: (String) -> URL) throws -> OperationReport {
+        var report = OperationReport()
+        var roots: [(path: String, name: String, output: String)] = []
+        for path in paths {
+            let member = path.split(separator: "/").joined(separator: "/")
+            let name = (member as NSString).lastPathComponent
+            try validateName(name)
+            if exists(directory.appendingPathComponent(name)) {
+                if collision == .fail { throw CommanderError.message("Cíl už existuje: \(name)") }
+                if collision != .keepBoth { report.skipped.append(identify(path)); continue }
+            }
+            roots.append((path, name, String(roots.count)))
+        }
+        guard !roots.isEmpty else { return report }
+        let staging = try createArchiveStaging(beside: directory.appendingPathComponent("archive"))
+        defer { try? fm.removeItem(at: staging) }
+        let outputs = Dictionary(roots.map { ($0.path.split(separator: "/").joined(separator: "/"), $0.output) }, uniquingKeysWith: { first, _ in first })
+        var directories: [(URL, Date)] = []
+        var written: Int64 = 0
+        let limit = ArchiveExtractor.outputLimit(in: staging, maximumBytes: maximumBytes)
+        try ArchiveExtractor.scan(archive, password: password) { entry, pointer, reader in
+            let parts = entry.path.split(separator: "/")
+            for depth in 1...parts.count {
+                guard let output = outputs[parts.prefix(depth).joined(separator: "/")] else { continue }
+                let target = parts.dropFirst(depth).reduce(staging.appendingPathComponent(output)) { $0.appendingPathComponent(String($1)) }
+                if entry.isDirectory {
+                    try fm.createDirectory(at: target, withIntermediateDirectories: true)
+                    if let modified = entry.modified { directories.append((target, modified)) }
+                } else {
+                    try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    written += try ArchiveExtractor.read(entry, entry: pointer, reader: reader, to: target, limit: limit - written)
+                }
+                break
+            }
+            return true
+        }
+        for (url, date) in directories { try fm.setAttributes([.modificationDate: date], ofItemAtPath: url.path) }
+        for root in roots {
+            let output = staging.appendingPathComponent(root.output)
+            guard let attributes = try? fm.attributesOfItem(atPath: output.path) else {
+                report.failures.append("\(root.name): Položka se v archivu nenašla.")
+                continue
+            }
+            let suffix = attributes[.type] as? FileAttributeType == .typeDirectory ? "" : (root.name as NSString).pathExtension
+            let stem = suffix.isEmpty ? root.name : (root.name as NSString).deletingPathExtension
+            var name = root.name
+            var number = 2
+            while true {
+                if renamex_np(output.path, directory.appendingPathComponent(name).path, UInt32(RENAME_EXCL)) == 0 {
+                    report.completed.append(identify(root.path))
+                    break
+                }
+                let code = errno
+                if code == EEXIST, collision == .keepBoth {
+                    name = "\(stem) (\(number))" + (suffix.isEmpty ? "" : ".\(suffix)")
+                    number += 1
+                    continue
+                }
+                if code == EEXIST, collision != .fail { report.skipped.append(identify(root.path)) }
+                else { report.failures.append("\(root.name): \(NSError(domain: NSPOSIXErrorDomain, code: Int(code)).localizedDescription)") }
+                break
+            }
+        }
+        return report
+    }
+
     private static func createArchiveStaging(beside target: URL) throws -> URL {
         let staging = target.deletingLastPathComponent().appendingPathComponent(".commander-archive-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])

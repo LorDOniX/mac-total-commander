@@ -28,7 +28,8 @@ struct FilePane: View {
                                 model.activeLeft = isLeft
                                 tab.refresh(showHidden: model.preferences.showHidden)
                             } label: {
-                                Text(tab.directory.lastPathComponent.isEmpty ? "/" : tab.directory.lastPathComponent)
+                                let title = (tab.displayPath(tab.directory) as NSString).lastPathComponent
+                                Text(title.isEmpty ? "/" : title)
                                     .lineLimit(1).frame(maxWidth: 140)
                             }
                             if tab.pinned {
@@ -43,7 +44,7 @@ struct FilePane: View {
                         .padding(.horizontal, 10).frame(height: 25)
                         .background(pane.selectedID == tab.id ? Color.white : Color(white: 0.87), in: RoundedRectangle(cornerRadius: 5))
                         .overlay(alignment: .trailing) { if pane.selectedID != tab.id { Rectangle().fill(Color.gray.opacity(0.25)).frame(width: 1, height: 15) } }
-                        .help(tab.directory.path)
+                        .help(tab.displayPath(tab.directory))
                         .contextMenu {
                             Button(tab.pinned ? "Odepnout tab" : "Připnout tab") { model.activeLeft = isLeft; tab.pinned.toggle() }
                             Button("Zavřít tab") { model.activeLeft = isLeft; pane.closeTab(tab.id) }.disabled(pane.tabs.count == 1 || tab.pinned)
@@ -102,7 +103,7 @@ struct FolderContents<TabBar: View>: View {
             }
         }
         .background(CommanderStyle.chrome)
-        .onAppear { path = tab.directory.path }
+        .onAppear { path = tab.displayPath(tab.directory) }
         .onDisappear {
             tab.gridFocused = false
             tab.endNameSearch()
@@ -111,7 +112,7 @@ struct FolderContents<TabBar: View>: View {
         .onChange(of: pathFocused) { _, focused in if focused { tab.endNameSearch() } }
         .onChange(of: filterFocused) { _, focused in if focused { tab.endNameSearch() } }
         .onChange(of: tab.directory) { _, value in
-            path = value.path
+            path = tab.displayPath(value)
             gridAnchor = nil
         }
         .onChange(of: tab.query) { _, _ in tab.selection.formIntersection(Set(tab.visibleEntries.map(\.url))); tab.keepCursorVisible() }
@@ -191,7 +192,7 @@ struct FolderContents<TabBar: View>: View {
     private var pathBar: some View {
         HStack(spacing: 8) {
             locationMenu
-            if tab.remote != nil {
+            if tab.remote != nil && tab.remote?.archiveURL == nil {
                 Button { model.disconnect(tab) } label: { Image(systemName: "eject") }
                     .buttonStyle(.plain).help("Odpojit server").accessibilityLabel("Odpojit server").disabled(model.busy)
             }
@@ -204,7 +205,7 @@ struct FolderContents<TabBar: View>: View {
                     do { navigate(try tab.resolveDirectory(path)); pathFocused = false; filesFocused = true; model.focusRequest += 1 }
                     catch { model.alertMessage = error.localizedDescription }
                 }
-                .onExitCommand { path = tab.directory.path; pathFocused = false; model.focusRequest += 1 }
+                .onExitCommand { path = tab.displayPath(tab.directory); pathFocused = false; model.focusRequest += 1 }
                 .help("Zadejte absolutní cestu, relativní cestu nebo ~ a stiskněte Enter.")
             if isActive && !tab.namePrefix.isEmpty {
                 HStack(spacing: 5) {
@@ -248,7 +249,7 @@ struct FolderContents<TabBar: View>: View {
     }
 
     private var gridParent: URL? {
-        guard model.preferences.showParent, tab.directory.path != "/" else { return nil }
+        guard model.preferences.showParent, tab.hasParentDirectory else { return nil }
         return tab.parentDirectory
     }
 
@@ -384,9 +385,9 @@ struct FolderContents<TabBar: View>: View {
             Divider()
             Button(model.preferences.menuLabel("Kopírovat…", for: .copy)) { prepare(cursor); model.transfer(.copy) }.disabled(!model.canTransferSelection)
             Button(model.preferences.menuLabel("Přesunout…", for: .move)) { prepare(cursor); model.transfer(.move) }.disabled(!model.canTransferSelection)
-            Button("Přejmenovat…") { prepare(cursor); model.rename() }.disabled(model.busy)
+            Button("Přejmenovat…") { prepare(cursor); model.rename() }.disabled(model.busy || tab.remote?.isReadOnly == true)
             Button("Hromadně přejmenovat…") { prepare(cursor); model.showBatchRename() }.disabled(model.busy || tab.remote != nil)
-            Button(tab.remote == nil ? model.preferences.menuLabel("Do Koše…", for: .trash) : model.preferences.menuLabel("Smazat ze serveru…", for: .trash)) { prepare(cursor); model.trash() }.disabled(model.busy)
+            Button(tab.remote == nil ? model.preferences.menuLabel("Do Koše…", for: .trash) : model.preferences.menuLabel("Smazat ze serveru…", for: .trash)) { prepare(cursor); model.trash() }.disabled(model.busy || tab.remote?.isReadOnly == true)
             Divider()
             Button("Kopírovat cesty") { prepare(cursor); model.copyPaths() }
             Button("Ukázat ve Finderu") { NSWorkspace.shared.activateFileViewerSelecting(Array(urls)) }.disabled(tab.remote != nil)

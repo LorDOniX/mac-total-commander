@@ -127,7 +127,7 @@ struct CommanderView: View {
                 tool("arrow.right.circle.fill", "Vpřed", color: CommanderStyle.green, disabled: model.tab.forward.isEmpty) { model.tab.goForward(showHidden: model.preferences.showHidden) }
             }
             CommanderToolGroup {
-                tool("arrow.up.circle.fill", "O úroveň výše · Backspace", color: CommanderStyle.green, disabled: model.tab.directory.path == "/") { model.tab.navigate(model.tab.parentDirectory, showHidden: model.preferences.showHidden) }
+                tool("arrow.up.circle.fill", "O úroveň výše · Backspace", color: CommanderStyle.green, disabled: !model.tab.hasParentDirectory) { model.tab.navigate(model.tab.parentDirectory, showHidden: model.preferences.showHidden) }
                 tool("house.fill", "Domovská složka", color: CommanderStyle.folder) { model.tab.navigate(FileManager.default.homeDirectoryForCurrentUser, showHidden: model.preferences.showHidden) }
             }
             CommanderToolGroup {
@@ -297,7 +297,7 @@ struct CommanderView: View {
         case (.option, 96): model.packArchive()
         case (.option, 98): if model.tab.remote == nil { model.showSearch = true }
         case (.option, 101): model.unpackArchive()
-        case (.control, 116): if model.tab.directory.path != "/" { model.goParent(.current) }
+        case (.control, 116): if model.tab.hasParentDirectory { model.goParent(.current) }
         case (.control, 121):
             let isArchive = model.cursorEntry.map { ArchiveFormat(fileName: $0.name) != nil } ?? false
             if model.tab.parentSelected || model.hasSelectedFolder || isArchive { model.openFromMenu() }

@@ -23,6 +23,12 @@ public enum RemoteFiles {
     public static func transfer(_ files: [FileLocation], to directory: FileLocation, kind: TransferKind,
                                 collision: TransferCollision) throws -> OperationReport {
         guard let first = files.first else { return OperationReport() }
+        if case .remote(let session, _) = first, let archive = session.archive, case .local(let target) = directory {
+            guard kind == .copy else { throw CommanderError.message("Obsah archivu je jen ke čtení.") }
+            try archive.checkUnchanged()
+            return try FileOperations.extractArchiveMembers(files.map(\.path), from: archive.archive, to: target, collision: collision,
+                                                            password: archive.password, maximumBytes: archive.maximumBytes) { session.url($0) }
+        }
         return try withStorages(first, directory) { origin, destination, sameStorage in
             guard destination.writable, kind != .move || origin.writable else {
                 throw CommanderError.message("Poskytovatel umožňuje pouze kopírování ze zdroje.")
@@ -185,7 +191,8 @@ public enum RemoteFiles {
                     throw CommanderError.message("Vyberte běžný soubor na serveru.")
                 }
                 try storage.download(path, to: local)
-                try verifySize(local, expected: item.size)
+                // Archives may omit the size; the extractor has checked the member itself.
+                if session.archive == nil || item.size >= 0 { try verifySize(local, expected: item.size) }
             }
             return Edit(session: session, remotePath: path, localURL: local, digest: try fingerprint(local))
         } catch { try? FileManager.default.removeItem(at: workspace); throw error }

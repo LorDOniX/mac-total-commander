@@ -54,6 +54,7 @@ public struct ArchiveMember: Identifiable, Sendable {
     public let isDirectory: Bool
     public let size: Int64?
     public let modified: Date?
+    public internal(set) var isEncrypted = false
     public var id: String { path }
 }
 
@@ -102,7 +103,8 @@ enum ArchiveExtractor {
             let member = ArchiveMember(path: relative, isDirectory: type == S_IFDIR,
                                        size: archive_entry_size_is_set(entry) == 1 ? archive_entry_size(entry) : nil,
                                        modified: archive_entry_mtime_is_set(entry) == 1
-                                           ? Date(timeIntervalSince1970: TimeInterval(archive_entry_mtime(entry))) : nil)
+                                           ? Date(timeIntervalSince1970: TimeInterval(archive_entry_mtime(entry))) : nil,
+                                       isEncrypted: archive_entry_is_encrypted(entry) == 1)
             if try !visit(member, entry, reader) { break }
         }
         try RegularFile.checkUnchanged(source, descriptor: input.fileDescriptor, initial: identity)

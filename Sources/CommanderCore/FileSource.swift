@@ -62,6 +62,16 @@ public struct ArchiveFileSource: FileSource {
         return showHidden ? entries : entries.filter { !$0.name.hasPrefix(".") }
     }
 
+    /// Entries of a folder given by its path inside the archive.
+    func entries(at path: String) throws -> [FileEntry] {
+        if let entries = index[path] { return entries }
+        let name = (path as NSString).lastPathComponent
+        guard path == "/" || index[RemotePath.parent(path)]?.contains(where: { $0.name == name && $0.isDirectory }) == true else {
+            throw CommanderError.message("Složka v archivu neexistuje: \(path)")
+        }
+        return []
+    }
+
     private static func location(host: String, path: String) -> URL {
         var value = URLComponents()
         value.scheme = "commander-archive"

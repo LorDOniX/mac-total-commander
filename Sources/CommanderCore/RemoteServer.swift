@@ -4,7 +4,7 @@ import Foundation
 
 public enum RemoteProtocol: String, Codable, CaseIterable, Sendable {
     case sftp = "SFTP", ftp = "FTP", ftps = "FTPS", webDAV = "WebDAV (HTTPS)", webDAVHTTP = "WebDAV (HTTP)"
-    case android = "Android (ADB)", provider = "Externí poskytovatel"
+    case android = "Android (ADB)", provider = "Externí poskytovatel", archive = "Archiv"
 
     public static var serverProtocols: [Self] { [.sftp, .ftp, .ftps, .webDAV, .webDAVHTTP] }
     public var isWebDAV: Bool { self == .webDAV || self == .webDAVHTTP }
@@ -14,7 +14,7 @@ public enum RemoteProtocol: String, Codable, CaseIterable, Sendable {
         case .ftp, .ftps: 21
         case .webDAV: 443
         case .webDAVHTTP: 80
-        case .android, .provider: 0
+        case .android, .provider, .archive: 0
         }
     }
 }
@@ -152,6 +152,7 @@ public struct RemoteSession: Sendable {
     private enum Endpoint: Sendable {
         case android(AndroidDevice, URL)
         case provider(ExternalFileProvider)
+        case archive(ArchiveTransport)
     }
     public let profile: ServerProfile
     private let password: String
@@ -184,12 +185,41 @@ public struct RemoteSession: Sendable {
         self.endpoint = .provider(provider)
     }
 
-    public var isReadOnly: Bool { profile.transport == .provider }
+    /// Reads the whole table of contents, so call it off the main thread.
+    public init(archive: URL, password: String? = nil, maximumBytes: Int64? = nil) throws {
+        self.init(archive: try ArchiveTransport(archive: archive, password: password, maximumBytes: maximumBytes))
+    }
+
+    private init(archive transport: ArchiveTransport) {
+        var profile = ServerProfile()
+        profile.transport = .archive
+        profile.name = transport.archive.lastPathComponent
+        profile.host = transport.archive.path
+        profile.port = 0
+        self.profile = profile
+        self.password = ""
+        self.endpoint = .archive(transport)
+    }
+
+    var archive: ArchiveTransport? {
+        if case .archive(let transport) = endpoint { return transport }
+        return nil
+    }
+    public var archiveURL: URL? { archive?.archive }
+    public var needsArchivePassword: Bool { archive.map { $0.hasEncryptedMembers && $0.password == nil } ?? false }
+
+    public func unlocked(with password: String) throws -> Self {
+        guard let archive else { return self }
+        return Self(archive: try archive.unlocked(with: password))
+    }
+
+    public var isReadOnly: Bool { profile.transport == .provider || profile.transport == .archive }
 
     func usesSameStorage(as other: Self) -> Bool {
         switch (endpoint, other.endpoint) {
         case (.android(let a, _), .android(let b, _)): a.id == b.id
         case (.provider(let a), .provider(let b)): a.executable == b.executable
+        case (.archive(let a), .archive(let b)): a.archive == b.archive
         case (nil, nil):
             profile.transport == other.profile.transport && profile.host.lowercased() == other.profile.host.lowercased() &&
                 profile.port == other.profile.port && profile.username == other.profile.username &&
@@ -215,6 +245,7 @@ public struct RemoteSession: Sendable {
             switch endpoint {
             case .android(let device, let adb): return try work(AndroidTransport(adb: adb, device: device))
             case .provider(let provider): return try work(provider)
+            case .archive(let archive): return try work(archive)
             }
         }
         try profile.validate()
@@ -225,7 +256,7 @@ public struct RemoteSession: Sendable {
         case .sftp: return try work(SFTPTransport(profile: profile, password: password))
         case .ftp, .ftps: return try work(FTPTransport(profile: profile, password: password))
         case .webDAV, .webDAVHTTP: return try work(WebDAVTransport(profile: profile, password: password))
-        case .android, .provider: throw CommanderError.message("Zdroj vyžaduje samostatné připojení.")
+        case .android, .provider, .archive: throw CommanderError.message("Zdroj vyžaduje samostatné připojení.")
         }
     }
 }

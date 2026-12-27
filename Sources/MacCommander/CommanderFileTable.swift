@@ -44,7 +44,7 @@ struct CommanderFileTable: NSViewRepresentable {
             ascending = tab.ascending
             focusRequest = model.focusRequest
             recursiveFiles = tab.recursiveFiles
-            showParent = model.preferences.showParent && !recursiveFiles
+            showParent = model.preferences.showParent && !recursiveFiles && tab.hasParentDirectory
             hiddenColumns = model.preferences.hiddenColumns
             showOwnerColumn = model.preferences.showOwnerColumn
             showGroupColumn = model.preferences.showGroupColumn
@@ -156,7 +156,7 @@ struct CommanderFileTable: NSViewRepresentable {
         let listing = snapshot.listing
         let active = snapshot.active
         let format = snapshot.format
-        let hasParent = snapshot.showParent && snapshot.directory.path != "/"
+        let hasParent = snapshot.showParent
         let directory = snapshot.directory
         coordinator.updating = true
         defer { coordinator.updating = false }
@@ -445,9 +445,9 @@ struct CommanderFileTable: NSViewRepresentable {
                 menu.addItem(.separator())
                 add(model.preferences.menuLabel("Kopírovat…", for: .copy), "copy", enabled: model.canTransferSelection)
                 add(model.preferences.menuLabel("Přesunout…", for: .move), "move", enabled: model.canTransferSelection)
-                add(model.preferences.menuLabel("Přejmenovat…", for: .rename), "rename", enabled: !model.busy && model.cursorEntry != nil)
+                add(model.preferences.menuLabel("Přejmenovat…", for: .rename), "rename", enabled: FileCommand.rename.enabled(in: model))
                 add("Hromadně přejmenovat…", "batchRename", enabled: !model.busy && owner.tab.remote == nil)
-                add(owner.tab.remote == nil ? model.preferences.menuLabel("Do Koše…", for: .trash) : model.preferences.menuLabel("Smazat ze serveru…", for: .trash), "trash", enabled: !model.busy)
+                add(owner.tab.remote == nil ? model.preferences.menuLabel("Do Koše…", for: .trash) : model.preferences.menuLabel("Smazat ze serveru…", for: .trash), "trash", enabled: FileCommand.trash.enabled(in: model))
                 menu.addItem(.separator())
                 add("Kopírovat cesty", "paths")
                 add("Ukázat ve Finderu", "finder", enabled: owner.tab.remote == nil)
