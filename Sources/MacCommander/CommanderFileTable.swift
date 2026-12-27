@@ -39,7 +39,8 @@ struct CommanderFileTable: NSViewRepresentable {
             namePrefix = tab.namePrefix
             parentSelected = tab.parentSelected
             active = model.activeLeft == isLeft
-            format = Format(exact: model.preferences.exactSizes, iso: model.preferences.isoDates)
+            format = Format(exact: model.preferences.exactSizes, iso: model.preferences.isoDates,
+                            extensions: !model.preferences.hiddenColumns.contains("fileExtension"))
             directory = tab.directory
             sort = tab.sort
             ascending = tab.ascending
@@ -96,6 +97,7 @@ struct CommanderFileTable: NSViewRepresentable {
 
         let definitions: [(String, String, CGFloat, CGFloat)] = [
             ("icon", "", 24, 24), ("name", "Název", 260, 100),
+            ("fileExtension", "Přípona", 58, 40),
             ("size", "Velikost", 76, 62), ("modified", "Datum", 134, 118),
             ("permissions", "Práva", 48, 42), ("folder", "Složka", 145, 90),
             ("owner", SortField.owner.title, 96, 65), ("group", SortField.group.title, 96, 65),
@@ -230,7 +232,7 @@ struct CommanderFileTable: NSViewRepresentable {
         }
     }
 
-    struct Format: Equatable { var exact = false; var iso = false }
+    struct Format: Equatable { var exact = false; var iso = false; var extensions = false }
 
     @MainActor final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate, NSDraggingSource {
         var owner: CommanderFileTable
@@ -351,8 +353,9 @@ struct CommanderFileTable: NSViewRepresentable {
             cell.accessibleName = nil
             switch column.identifier.rawValue {
             case "name":
-                text.stringValue = item?.name ?? ".."
+                text.stringValue = (format.extensions ? item?.nameParts.stem : item?.name) ?? ".."
                 cell.accessibleName = item?.name ?? "Nadřazená složka"
+            case "fileExtension": text.stringValue = item?.nameParts.suffix ?? ""
             case "size":
                 text.stringValue = item.map { $0.isDirectory ? sizeTexts[$0.url] ?? "<DIR>" : DisplayFormat.size($0.size, exact: format.exact) } ?? "<DIR>"
                 text.alignment = .right

@@ -10,6 +10,14 @@ struct FileOperationsTests {
         try work(root)
     }
 
+    @Test(arguments: [
+        ("Photo.JPG", false, "Photo", "JPG"), ("a.tar.gz", false, "a.tar", "gz"), ("README", false, "README", ""),
+        (".gitignore", false, ".gitignore", ""), ("end.", false, "end.", ""), ("folder.old", true, "folder.old", ""),
+    ]) func entryNameSplitsIntoStemAndExtension(name: String, folder: Bool, stem: String, suffix: String) {
+        let entry = FileEntry(archiveURL: URL(fileURLWithPath: "/" + name), name: name, directory: folder, size: 0, modified: nil)
+        #expect(entry.nameParts.stem == stem && entry.nameParts.suffix == suffix)
+    }
+
     @Test func copyMoveAndCollisionPreserveContents() throws {
         try sandbox { root in
             let source = root.appendingPathComponent("source")

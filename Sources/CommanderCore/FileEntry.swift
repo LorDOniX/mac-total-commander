@@ -13,6 +13,12 @@ public struct FileEntry: Identifiable, Hashable, Sendable {
     public let group: String?
     public let availability: CloudFiles.Availability
     public var fileExtension: String { url.pathExtension.lowercased() }
+    /// Folders and names such as .gitignore stay whole.
+    public var nameParts: (stem: String, suffix: String) {
+        guard !isDirectory, let period = name.lastIndex(of: "."), period > name.startIndex,
+              name.index(after: period) < name.endIndex else { return (name, "") }
+        return (String(name[..<period]), String(name[name.index(after: period)...]))
+    }
 
     init(archiveURL: URL, name: String, directory: Bool, size: Int64, modified: Date?) {
         url = archiveURL

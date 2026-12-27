@@ -165,6 +165,7 @@ struct CommanderCommands: Commands {
         Divider()
         Menu("Show/Hide columns") {
             Toggle("Name", isOn: .constant(true)).disabled(true)
+            columnItem("Extension", "fileExtension")
             columnItem("Size", "size")
             Toggle("Folder size", isOn: Bindable(model).preferences.showFolderSizes)
             columnItem("Date", "modified")
