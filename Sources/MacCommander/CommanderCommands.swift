@@ -150,6 +150,8 @@ struct CommanderCommands: Commands {
             if enabled != model.tab.recursiveFiles { model.toggleRecursiveFiles() }
         })).keyboardShortcut("b", modifiers: [.command, .option])
         Toggle("Single panel view", isOn: Bindable(model).singlePanel)
+        Toggle("Quick view", isOn: Binding(get: { model.quickView }, set: { _ in model.toggleQuickView() }))
+            .keyboardShortcut("q", modifiers: [.control])
         Button(model.tab.iconView && !model.tab.recursiveFiles ? "Show list view" : "Show icon view") {
             model.setIconView(!model.tab.iconView || model.tab.recursiveFiles)
         }

@@ -12,10 +12,14 @@ struct CommanderView: View {
         VStack(spacing: 0) {
             if model.preferences.showToolbar { header }
             HSplitView {
-                if !model.singlePanel || model.activeLeft {
+                if model.quickView && !model.activeLeft {
+                    QuickViewPane(model: model).frame(minWidth: 460, maxHeight: .infinity)
+                } else if !model.singlePanel || model.activeLeft {
                     FilePane(model: model, pane: model.left, isLeft: true).frame(minWidth: 460, maxHeight: .infinity)
                 }
-                if !model.singlePanel || !model.activeLeft {
+                if model.quickView && model.activeLeft {
+                    QuickViewPane(model: model).frame(minWidth: 460, maxHeight: .infinity)
+                } else if !model.singlePanel || !model.activeLeft {
                     FilePane(model: model, pane: model.right, isLeft: false).frame(minWidth: 460, maxHeight: .infinity)
                 }
             }
@@ -342,11 +346,14 @@ struct PreviewSheet: View {
 
 struct QuickLookPreview: NSViewRepresentable {
     let url: URL
+    var autostarts = true
     func makeNSView(context: Context) -> QLPreviewView {
         let view = QLPreviewView(frame: .zero, style: .normal)!
-        view.autostarts = true
+        view.autostarts = autostarts
         view.previewItem = url as NSURL
         return view
     }
-    func updateNSView(_ view: QLPreviewView, context: Context) { view.previewItem = url as NSURL }
+    func updateNSView(_ view: QLPreviewView, context: Context) {
+        if view.previewItem?.previewItemURL != url { view.previewItem = url as NSURL }
+    }
 }

@@ -586,6 +586,7 @@ final class CommanderModel {
     var terminalVisible = false
     var terminal: CommanderTerminal?
     var singlePanel = false
+    var quickView = false
     var preferences = Preferences()
     var active: PaneState { activeLeft ? left : right }
     var other: PaneState { activeLeft ? right : left }
@@ -1080,7 +1081,7 @@ final class CommanderModel {
             target.refresh(showHidden: preferences.showHidden)
         } else { target.navigate(url, showHidden: preferences.showHidden) }
     }
-    func switchPanel() { activeLeft.toggle(); focusRequest += 1 }
+    func switchPanel() { quickView = false; activeLeft.toggle(); focusRequest += 1 }
     func toggleRecursiveFiles() {
         tab.setRecursiveFiles(!tab.recursiveFiles, showHidden: preferences.showHidden)
         focusRequest += 1
@@ -1090,5 +1091,5 @@ final class CommanderModel {
         tab.setRecursiveFiles(false, showHidden: preferences.showHidden)
         focusRequest += 1
     }
-    func swapPanels() { let temporary = left; left = right; right = temporary; activeLeft.toggle() }
+    func swapPanels() { quickView = false; let temporary = left; left = right; right = temporary; activeLeft.toggle() }
 }

@@ -76,6 +76,28 @@ import Testing
         }
     }
 
+    @Test func quickViewFollowsTheCursorAndClosesWithThePanelSwitch() async throws {
+        try await withFolder { root in
+            let model = CommanderModel()
+            model.left = PaneState(paths: [root.path])
+            model.activeLeft = true
+            let tab = model.tab
+            tab.refresh(showHidden: false)
+            try await loaded(tab)
+            model.toggleQuickView()
+            tab.moveCursor(to: nil)
+            #expect(model.quickView && model.quickViewContent == .empty)
+            let file = try url("a.txt", in: tab)
+            tab.moveCursor(to: file)
+            #expect(model.quickViewContent == .file(file))
+            let folder = try url("folder", in: tab)
+            tab.moveCursor(to: folder)
+            #expect(model.quickViewContent == .folder(folder))
+            model.switchPanel()
+            #expect(!model.quickView && !model.activeLeft)
+        }
+    }
+
     @Test func spaceMeasuresAFolderAndItsSizeCounts() async throws {
         try await withFolder { root in
             try Data(count: 1000).write(to: root.appendingPathComponent("folder/inner"))
