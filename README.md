@@ -47,6 +47,9 @@ Skripty ukládají build a cache do `.build`. Pokud Xcode nemá volitelný kompi
 - **Hromadné přejmenování** vybraných položek přes File → Batch rename… nebo přes horní lištu. Masky `[N]` (název), `[E]` (přípona), `[P]` (nadřazená složka), `[C]` (čítač) a `[N1-3]` (výřez názvu) se kombinují s doslovným nebo regulárním nahrazováním včetně skupin `$1`. Čítač používá pořadí položek v panelu. Náhled ukáže kolize před potvrzením a při chybě během dávky se aplikace pokusí vrátit původní názvy.
 - V dialogu F5 lze zapnout ověření obsahu kopie před dokončením. Kontrola čte zdroj i dočasnou kopii, u složek ověří také strukturu a cíle symbolických odkazů. Při chybě nebo zastavení se nedokončená položka uklidí.
 - **Archivy** přes File → Pack files…, Browse archive… a Unpack files…. ZIP, 7z, TAR, TAR.GZ, TAR.BZ2 a TAR.XZ lze vytvořit i rozbalit. RAR lze rozbalit. Volitelné heslo při vytváření ZIPu zapne AES-256. Enter otevře místní archiv jako složku jen pro čtení, F3 zobrazí soubor a F5 rozbalí označené položky do druhého místního panelu. Samostatný prohlížeč zůstává v menu.
+- **Přípona v samostatném sloupci** vedle názvu. Složky a názvy jako `.gitignore` zůstávají celé. Po vypnutí ve View → Show/Hide columns → Extension se vrátí celý název.
+- **Rychlý náhled** přes View → Quick view nebo Ctrl+Q nahradí neaktivní panel náhledem položky pod kurzorem, u složky její velikostí. Složka skrytého panelu zůstává cílem F5 a F6. Funguje pro místní a stažené soubory, ostatní zobrazí F3. Tab náhled zavře a přepne panel.
+- **Příkazový řádek** pod panely spustí příkaz v místním terminálu ve složce aktivního panelu, bez potvrzení. Když v terminálu běží jiný program, příkaz se neodešle. Příkaz `cd` přepne přímo panel, i na serveru a v archivu. Historie zůstává jen v paměti. Řádek lze skrýt v menu View.
 - **Strom složek** přes View → Show tree view, ikonu v liště nebo Cmd+J. Zobrazuje se v aktivním tabu a rozbaluje větve na požádání. Kliknutí na složku zobrazí její obsah v panelu. Podporuje místní složky i připojené servery.
 - **Místní terminál** přes File → Show Terminal, ikonu v liště nebo Cmd+Option+T. Nová relace začne v aktivní místní složce. Skrytí zachová běžící shell i jeho pracovní složku. Po příkazu `exit` lze spustit novou relaci.
 - Kontrolní součty SHA-256 a SHA-512 jednoho nebo více vybraných souborů přes File → Calculate checksum… nebo kontextovou nabídku seznamu i ikon. Výpočet na pozadí s průběhem, zastavením a opakováním; u jednoho souboru porovnání s vloženým součtem. Kopírování a export dokončených výsledků pro systémový `shasum`.
@@ -87,6 +90,11 @@ Skripty ukládají build a cache do `.build`. Pokud Xcode nemá volitelný kompi
 | Option+F5 / Option+F9 | Zabalit / rozbalit archiv |
 | Option+F7 | Hledání v podsložkách |
 | Ctrl+Page Up / Ctrl+Page Down | Nadřazená složka / otevřít složku nebo archiv |
+| Ctrl+Q | Zobrazit/zavřít rychlý náhled v protějším panelu |
+| Cmd+E | Přejít do příkazového řádku a zpět, text zůstane |
+| Ctrl+Enter / Ctrl+Shift+Enter | Vložit do příkazového řádku název / celou cestu položky pod kurzorem |
+| Ctrl+P | Vložit do příkazového řádku cestu panelu |
+| Šipky nahoru/dolů a Esc v příkazovém řádku | Historie příkazů / smazat text a vrátit se do panelu |
 | F4 | Editace vybraných souborů |
 | Shift+F4 | Nový textový soubor otevřený v editoru |
 | F5 | Kopírování |

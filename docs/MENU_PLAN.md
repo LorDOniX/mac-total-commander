@@ -9,7 +9,7 @@ Nabídky **File, Mark, View, Go, Bookmarks** přebírají členění a názvy z 
 | --- | --- |
 | File | Nový tab/soubor/složka, otevření v aplikaci, otevření nativně přes macOS, výběr aplikace, nový tab/druhý panel/oba panely, Finder, hledání, terminál, procházení a šifrování archivů, dělení a spojování, změna dat a POSIX práv, historie operací, vlastní příkazy, hromadné přejmenování s náhledem, vlastnosti vybrané položky, kontrolní součty SHA-256/SHA-512 s průběhem a zastavením, původní operace F2–F9, zavření okna F10. |
 | Mark | Označit/odznačit mezerníkem, masky `*` a `?`, více masek přes `;` a výjimky za `\|`, označit vše, odznačit vše, podle přípony, inverze a vrácení označení před poslední operací, náhled, sloučení a synchronizace místních složek. Kopírování souborů, názvů, názvů bez přípony a celých cest. Vložení souborů do aktivní složky se stejným průběhem a zastavením jako F5. U každé kolize lze přeskočit položku, ponechat obě nebo potvrdit nahrazení běžného souboru. |
-| View | Strom složek, Prohození a sjednocení panelů, složky první, skryté soubory a nadřazený řádek, jeden/dva panely, seznam/ikony, plochý výpis souborů včetně podsložek, řazení podle přípony, názvu, velikosti, data, práv, vlastníka a skupiny, obrácení pořadí, volitelné sloupce a automatická šířka, výpočet velikosti výběru/aktuální složky s průběhem a zastavením, skrytí horní/stavové/příkazové lišty a přizpůsobení příkazů včetně kláves F1–F12. |
+| View | Strom složek, Prohození a sjednocení panelů, složky první, skryté soubory a nadřazený řádek, jeden/dva panely, rychlý náhled v protějším panelu, příkazový řádek, seznam/ikony, plochý výpis souborů včetně podsložek, řazení podle přípony, názvu, velikosti, data, práv, vlastníka a skupiny, obrácení pořadí, volitelné sloupce a automatická šířka, výpočet velikosti výběru/aktuální složky s průběhem a zastavením, skrytí horní/stavové/příkazové lišty a přizpůsobení příkazů včetně kláves F1–F12. |
 | Go | Historie zpět/vpřed, nadřazená složka v aktivním/druhém/obou panelech, kořen, domov, upravení cesty, připojení a odpojení SFTP/FTP/FTPS/WebDAV, správce SMB, služby Bonjour, Android přes ADB, cloudové složky, externí poskytovatel jen pro čtení, rychlé seznamy historie/tabů/záložek a aktuálně připojené viditelné svazky. |
 | Bookmarks | Přidání existující složky zadáním cesty, editor s přidáním více složek, odebráním a změnou pořadí, otevření vybrané záložky a přímé položky uložených cest, profily serverů a hesla v Klíčence. Explore otevře tentýž přehled. |
 
@@ -29,6 +29,8 @@ Předlohy mají některé zkratky obsazené jinak než dosavadní aplikace. Zach
 | Vrátit označení před poslední operací | `/` |
 | Kopírovat ve stejné složce / nový textový soubor | Shift+F5 / Shift+F4 |
 | Složka nebo archiv pod kurzorem ve druhém panelu | Cmd+šipka doleva / doprava |
+| Rychlý náhled v protějším panelu | Ctrl+Q |
+| Příkazový řádek / vložit do něj název, cestu, složku | Cmd+E / Ctrl+Enter, Ctrl+Shift+Enter, Ctrl+P |
 | Kopírovat soubory / vložit soubory | Cmd+C / Cmd+V |
 | Kopírovat názvy / názvy bez přípony | Cmd+Option+C / Cmd+Option+Shift+C |
 | Otevřít nativně | Shift+Enter |
