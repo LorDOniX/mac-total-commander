@@ -88,7 +88,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     #if COMMANDER_UPDATES
     private var updater: SPUStandardUpdaterController?
     #endif
-    private var menuObserver: NSObjectProtocol?
     weak var windows: CommanderWindows?
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let working = windows?.all.filter(\.busy) ?? []
@@ -113,12 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApplication.shared.applicationIconImage = icon
         }
         NSApplication.shared.activate(ignoringOtherApps: true)
-        DispatchQueue.main.async { CommanderMenuOrder.apply() }
-        menuObserver = NotificationCenter.default.addObserver(forName: NSMenu.didAddItemNotification, object: NSApp.mainMenu, queue: .main) { _ in
-            Task { @MainActor in CommanderMenuOrder.apply() }
-        }
     }
-    func applicationDidBecomeActive(_ notification: Notification) { DispatchQueue.main.async { CommanderMenuOrder.apply() } }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ notification: Notification) { windows?.all.forEach { $0.terminal?.stop() } }
 }

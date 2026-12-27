@@ -15,7 +15,7 @@ Nabídky **File, View, Mark, Go, Bookmarks** přebírají členění a názvy z 
 
 Maska se porovnává bez ohledu na velikost písmen a respektuje složené/rozložené české znaky. `*.*` znamená všechny názvy včetně souborů bez přípony. Označování pracuje s právě viditelnými položkami; také odpovídající složky lze označit. `..` nikdy nepatří do souborových operací. Sloupec Práva ukazuje oprávnění vlastníka. Sloupce Vlastník a Skupina lze přidat přes View → Show/Hide columns. U místních položek zobrazují jména účtů nebo jejich číselné identifikátory. SFTP používá UID a GID serveru. FTP a FTPS zobrazují hodnoty dostupné ve výpisu. Pomlčka označuje chybějící údaj, který se při řazení odsune na konec příslušné skupiny souborů nebo složek.
 
-Kopírování a vložení v textových polích zůstává textové. V seznamu se do schránky zapisují systémové souborové URL, takže lze soubory vložit také ve Finderu. Při vložení z Finderu aplikace soubory kopíruje; přesun přes schránku zatím není podporovaný.
+Kopírování a vložení v textových polích zůstává textové. V seznamu se do schránky zapisují systémové souborové URL, takže lze soubory vložit také ve Finderu. Do textového pole nebo editoru se vloží jejich cesty. Při vložení z Finderu aplikace soubory kopíruje; přesun přes schránku zatím není podporovaný.
 
 ## Zachované a nové zkratky
 

@@ -80,6 +80,9 @@ enum ParentTarget { case current, other, both }
         guard tab.remote == nil, !selected.isEmpty else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects(selected.map { $0.url as NSURL })
+        // Text editors get the paths.
+        NSPasteboard.general.addTypes([.string], owner: nil)
+        NSPasteboard.general.setString(selected.map(\.url.path).joined(separator: "\n"), forType: .string)
         message = "Soubory zkopírovány do schránky"
     }
 

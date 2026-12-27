@@ -18,6 +18,15 @@ struct CommanderCommands: Commands {
         CommandGroup(replacing: .newItem) { fileItems }
         CommandGroup(replacing: .saveItem) {}
         CommandGroup(replacing: .printItem) {}
+        // Copy, Paste and Select All have their shortcuts in Mark, which also serve text fields.
+        CommandGroup(replacing: .pasteboard) {
+            Button("Cut") { sendToResponder("cut:") }.keyboardShortcut("x")
+            Button("Copy") { sendToResponder("copy:") }
+            Button("Paste") { sendToResponder("paste:") }
+            Button("Delete") { sendToResponder("delete:") }
+            Divider()
+            Button("Select All") { sendToResponder("selectAll:") }
+        }
         CommandMenu("Mark") { markItems }
         CommandGroup(replacing: .toolbar) { viewItems }
         CommandMenu("Go") { goItems }
@@ -187,6 +196,8 @@ struct CommanderCommands: Commands {
         Button("Customize command bar…") { model.showCommandBarEditor = true }
     }
 
+    private func sendToResponder(_ action: String) { NSApp.sendAction(NSSelectorFromString(action), to: nil, from: nil) }
+
     private func sortItem(_ title: String, _ field: SortField, _ key: Character) -> some View {
         Toggle(title, isOn: Binding(get: { model.tab.sort == field }, set: { _ in model.selectSort(field) }))
             .keyboardShortcut(KeyEquivalent(key))
@@ -250,41 +261,5 @@ struct CommanderCommands: Commands {
         Button("Edit credentials…") { model.showServers = true }.keyboardShortcut("k", modifiers: [.command, .option])
         Divider()
         FavoriteLocationsList(model: model)
-    }
-}
-
-/// SwiftUI inserts custom menus after View. Put the reference categories in their visual order,
-/// while retaining the standard Window and Help menus.
-@MainActor enum CommanderMenuOrder {
-    static func apply() {
-        guard let menu = NSApp.mainMenu else { return }
-        if !menu.items.contains(where: { $0.title == "Edit" || $0.submenu?.title == "Edit" }) {
-            // First-responder targets keep standard text shortcuts available in modal AppKit dialogs.
-            let edit = NSMenu(title: "Edit")
-            let definitions: [(String, String, String, NSEvent.ModifierFlags)] = [
-                ("Undo", "undo:", "z", .command), ("Redo", "redo:", "z", [.command, .shift]),
-                ("", "", "", []),
-                ("Cut", "cut:", "x", .command), ("Copy", "copy:", "c", .command),
-                ("Paste", "paste:", "v", .command), ("Delete", "delete:", "", []),
-                ("", "", "", []), ("Select All", "selectAll:", "a", .command)
-            ]
-            for (title, action, key, modifiers) in definitions {
-                if title.isEmpty { edit.addItem(.separator()); continue }
-                let item = NSMenuItem(title: title, action: NSSelectorFromString(action), keyEquivalent: key)
-                item.keyEquivalentModifierMask = modifiers
-                item.target = nil
-                edit.addItem(item)
-            }
-            let root = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
-            root.submenu = edit
-            menu.addItem(root)
-        }
-        // View has to stay before Mark, SwiftUI empties a standard menu that is out of its order.
-        let titles = ["File", "View", "Mark", "Go", "Bookmarks", "Edit"]
-        let items = titles.compactMap { title in menu.items.first { $0.title == title || $0.submenu?.title == title } }
-        guard items.count == titles.count else { return }
-        if Array(menu.items.dropFirst().prefix(items.count)).elementsEqual(items, by: { $0 === $1 }) { return }
-        for item in items { menu.removeItem(item) }
-        for (index, item) in items.enumerated() { menu.insertItem(item, at: index + 1) }
     }
 }

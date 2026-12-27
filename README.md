@@ -132,7 +132,7 @@ Skripty ukládají build a cache do `.build`. Pokud Xcode nemá volitelný kompi
 | Cmd+Shift+. | Skryté soubory |
 | Cmd+Shift+C | Kopírování vybraných cest |
 | Cmd+Delete | Přesun do Koše |
-| Cmd+C / Cmd+V | Kopírovat/vložit soubory; v textových polích zůstává standardní textové chování |
+| Cmd+C / Cmd+V | Kopírovat/vložit soubory a složky, do textu se vloží jejich cesty; v textových polích zůstává standardní textové chování |
 | Cmd+A / Cmd+Shift+A | Označit vše / odznačit vše |
 | Cmd+Option+C / Cmd+Option+Shift+C | Kopírovat názvy / názvy bez přípony |
 | Cmd+Enter / Cmd+O / Cmd+Shift+O | Otevřít složku v novém tabu / druhém / obou panelech |

@@ -36,9 +36,10 @@ struct CommanderView: View {
         .onAppear {
             model.refreshAll()
             model.observeFolders()
-            DispatchQueue.main.async { CommanderMenuOrder.apply() }
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                handleKey(event) ? nil : event
+                if handleKey(event) { return nil }
+                refreshMenuState(for: event)
+                return event
             }
         }
         .onDisappear {
@@ -236,7 +237,17 @@ struct CommanderView: View {
         .frame(minWidth: 460, maxHeight: .infinity)
     }
 
+    /// SwiftUI updates disabled items only when a menu opens, a shortcut would meet the old state.
+    private func refreshMenuState(for event: NSEvent) {
+        guard !event.modifierFlags.isDisjoint(with: [.command, .option, .control]) || event.keyCode == 36 else { return }
+        for item in NSApp.mainMenu?.items ?? [] {
+            if let menu = item.submenu { menu.delegate?.menuNeedsUpdate?(menu) }
+        }
+    }
+
     private func handleKey(_ event: NSEvent) -> Bool {
+        // The menu is disabled while a modal dialog runs.
+        if let dialog = NSApp.modalWindow, event.window === dialog { return model.handleTextShortcut(event) }
         guard let owner = model.mainWindow, let window = event.window,
               window === owner || window.sheetParent === owner || window === model.queueWindow else { return false }
         if NSApp.modalWindow == nil, event.window?.sheets.isEmpty == true,
