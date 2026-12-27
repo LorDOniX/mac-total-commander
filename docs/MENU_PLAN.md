@@ -1,6 +1,6 @@
 # Horní nabídky podle předloh
 
-Nabídky **File, Mark, View, Go, Bookmarks** přebírají členění a názvy z dodaných obrázků. Původní souborové operace zůstávají v `File → File operations`, ovládání tabů je v `Window`. Kopírování, vložení a výběr všeho respektují zaměřené textové pole. Dialogy a spodní příkazová lišta zůstávají česky.
+Nabídky **File, View, Mark, Go, Bookmarks** přebírají členění a názvy z dodaných obrázků. Původní souborové operace zůstávají v `File → File operations`, ovládání tabů je v `Window`. Kopírování, vložení a výběr všeho respektují zaměřené textové pole. Dialogy a spodní příkazová lišta zůstávají česky.
 
 
 ## Základní funkce

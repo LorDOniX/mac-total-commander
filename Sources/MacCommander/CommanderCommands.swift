@@ -279,7 +279,8 @@ struct CommanderCommands: Commands {
             root.submenu = edit
             menu.addItem(root)
         }
-        let titles = ["File", "Mark", "View", "Go", "Bookmarks", "Edit"]
+        // View has to stay before Mark, SwiftUI empties a standard menu that is out of its order.
+        let titles = ["File", "View", "Mark", "Go", "Bookmarks", "Edit"]
         let items = titles.compactMap { title in menu.items.first { $0.title == title || $0.submenu?.title == title } }
         guard items.count == titles.count else { return }
         if Array(menu.items.dropFirst().prefix(items.count)).elementsEqual(items, by: { $0 === $1 }) { return }

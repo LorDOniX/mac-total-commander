@@ -63,17 +63,16 @@ struct CommanderApp: App {
     var body: some Scene {
         Window("Mac Commander", id: "commander") { panels(0) }
             .defaultSize(width: 1360, height: 840)
+            // All windows share the menu, another copy would duplicate it.
             .commands { CommanderCommands(windows: windows) }
         WindowGroup("Mac Commander", id: "additional-panel", for: Int.self) { slot in
             panels(slot.wrappedValue)
         } defaultValue: { windows.newSlot() }
         .defaultSize(width: 1360, height: 840)
-        .commands { CommanderCommands(windows: windows) }
         Window("Fronta přenosů", id: "transfer-queue") {
             TransferManagerView(model: windows.primary).focusedSceneValue(\.commanderWindow, windows.primary)
         }
         .defaultSize(width: 810, height: 460)
-        .commands { CommanderCommands(windows: windows) }
         WindowGroup("Fronta přenosů", id: "additional-queue", for: Int.self) { slot in
             if let value = slot.wrappedValue {
                 let owner = windows.model(for: value)
@@ -81,7 +80,6 @@ struct CommanderApp: App {
             }
         }
         .defaultSize(width: 810, height: 460)
-        .commands { CommanderCommands(windows: windows) }
         Settings { PreferencesView(preferences: windows.primary.preferences, chooseEditor: windows.primary.chooseEditor) }
     }
 }
