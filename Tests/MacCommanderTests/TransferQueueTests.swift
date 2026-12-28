@@ -159,6 +159,51 @@ struct TransferQueueTests {
         #expect(model.mergingFolders.isEmpty && model.alertMessage == nil)
     }
 
+    @Test(arguments: [TransferConflictDecision.skip, .replace])
+    func answerForAllCoversOneMergeAndNotTheNextCopy(decision: TransferConflictDecision) async throws {
+        let (root, source, target, model) = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let paths = ["album/a.txt", "album/b.txt", "album/sub/c.txt", "docs/d.txt"]
+        for (base, text) in [(source, "new"), (target, "old")] {
+            for path in paths + ["plain.txt"] {
+                let file = base.appendingPathComponent(path)
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data(text.utf8).write(to: file)
+            }
+        }
+        func contents() -> Set<String> {
+            Set((paths + ["plain.txt"]).compactMap { try? String(contentsOf: target.appendingPathComponent($0), encoding: .utf8) })
+        }
+        model.startCopy(["album", "docs", "plain.txt"].map(source.appendingPathComponent), to: target, collision: .ask)
+        #expect(await waitFor { model.transferConflict != nil })
+        model.resolveTransferConflict(try #require(model.transferConflict), decision: decision, forAll: true)
+        #expect(await waitFor { model.transferHistory.count == 4 && !model.busy && model.planningGroups.isEmpty })
+        #expect(contents() == [decision == .replace ? "new" : "old"])
+        #expect(model.transferConflict == nil && model.conflictAnswers.isEmpty)
+        model.startCopy([source.appendingPathComponent("plain.txt")], to: target, collision: .ask)
+        #expect(await waitFor { model.transferConflict != nil })
+        model.stopAllTransfers()
+        #expect(await waitFor { !model.busy })
+    }
+
+    @Test func replaceAllAsksWhenSourcesShareAName() async throws {
+        let (root, source, target, model) = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let files = ["one", "two"].map { source.appendingPathComponent("\($0)/first.txt") }
+        for file in files {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(file.path.utf8).write(to: file)
+        }
+        try Data("old".utf8).write(to: target.appendingPathComponent("first.txt"))
+        model.startTransfer(files, to: target, kind: .move, collision: .ask)
+        #expect(await waitFor { model.transferConflict?.source == files[0] })
+        model.resolveTransferConflict(try #require(model.transferConflict), decision: .replace, forAll: true)
+        #expect(await waitFor { model.transferConflict?.source == files[1] })
+        model.resolveTransferConflict(try #require(model.transferConflict), decision: .keepBoth)
+        #expect(await waitFor { !model.busy })
+        #expect(FileOperations.exists(target.appendingPathComponent("first (2).txt")))
+    }
+
     @Test func copyIntoTheSameFolderStillKeepsBoth() async throws {
         let (root, source, _, model) = try fixture()
         defer { try? FileManager.default.removeItem(at: root) }

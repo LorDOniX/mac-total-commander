@@ -46,11 +46,18 @@ struct TransferView: View {
                                 .keyboardShortcut("1", modifiers: .command)
                                 .focused($skipFocused)
                                 .onChange(of: conflict.id, initial: true) { skipFocused = true }
+                            Button("Přeskočit vše  ⌥⌘1") { model.resolveTransferConflict(conflict, decision: .skip, forAll: true) }
+                                .keyboardShortcut("1", modifiers: [.command, .option])
+                                .help("Přeskočí i všechny další kolize tohoto kopírování nebo přesunu.")
                             Button("Ponechat obě  ⌘2") { model.resolveTransferConflict(conflict, decision: .keepBoth) }
                                 .keyboardShortcut("2", modifiers: .command)
                             Button("Nahradit soubor  ⌘3") { model.resolveTransferConflict(conflict, decision: .replace) }
                                 .keyboardShortcut("3", modifiers: .command)
                                 .disabled(!conflict.canReplace)
+                            Button("Nahradit vše  ⌥⌘3") { model.resolveTransferConflict(conflict, decision: .replace, forAll: true) }
+                                .keyboardShortcut("3", modifiers: [.command, .option])
+                                .disabled(!conflict.canReplace)
+                                .help("Nahradí i všechny další stejnojmenné soubory. Původní verze nejde vrátit.")
                         }
                     }
                 } else {

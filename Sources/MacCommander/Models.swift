@@ -552,6 +552,8 @@ final class CommanderModel {
     var transferHistory: [FinishedTransfer] = []
     var transferQueuePaused = false
     @ObservationIgnored var mergingFolders: [URL: Set<UUID>] = [:]
+    @ObservationIgnored var conflictAnswers: [UUID: TransferConflictDecision] = [:]
+    @ObservationIgnored var planningGroups: Set<UUID> = []
     @ObservationIgnored var transferExecutor: TransferExecutor = { job, cancellation, checkpoint, progress in
         FileOperations.transfer(job.sources, to: job.destination, kind: job.kind, collision: job.collision,
                                 verifyCopy: job.verifyCopy, cancellation: cancellation,
