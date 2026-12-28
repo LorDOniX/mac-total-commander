@@ -551,6 +551,7 @@ final class CommanderModel {
     @ObservationIgnored private(set) var transferQueueStore: TransferQueueStore?
     var transferHistory: [FinishedTransfer] = []
     var transferQueuePaused = false
+    @ObservationIgnored var mergingFolders: [URL: Set<UUID>] = [:]
     @ObservationIgnored var transferExecutor: TransferExecutor = { job, cancellation, checkpoint, progress in
         FileOperations.transfer(job.sources, to: job.destination, kind: job.kind, collision: job.collision,
                                 verifyCopy: job.verifyCopy, cancellation: cancellation,
@@ -806,8 +807,9 @@ final class CommanderModel {
             let (destination, mask) = try TransferNameMask.destination(field.stringValue, relativeTo: base, names: names)
             tab.saveSelection()
             let policies: [TransferCollision] = [.ask, .skip, .keepBoth]
-            startTransfer(sources, to: destination, kind: kind, collision: policies[max(0, choice.indexOfSelectedItem)],
-                          verifyCopy: kind == .copy && verify.state == .on, nameMask: mask)
+            let collision = policies[max(0, choice.indexOfSelectedItem)]
+            if kind == .copy && mask == nil { startCopy(sources, to: destination, collision: collision, verifyCopy: verify.state == .on) }
+            else { startTransfer(sources, to: destination, kind: kind, collision: collision, verifyCopy: kind == .copy && verify.state == .on, nameMask: mask) }
             if response == .alertThirdButtonReturn { transferManagerRequest += 1 }
         } catch { alertMessage = error.localizedDescription }
     }

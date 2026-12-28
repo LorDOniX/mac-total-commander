@@ -127,6 +127,47 @@ struct TransferQueueTests {
         #expect(await waitFor { FileOperations.exists(target.appendingPathComponent("second.txt")) && !model.busy })
     }
 
+    @Test(arguments: [TransferCollision.skip, .keepBoth]) func copyMergesAFolderThatAlreadyExists(collision: TransferCollision) async throws {
+        let (root, source, target, model) = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        func write(_ text: String, _ base: URL, _ path: String) throws {
+            let file = base.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: file)
+        }
+        try write("new", source, "album/a.txt")
+        try write("deep", source, "album/sub/deep.txt")
+        try write("branch", source, "album/only/new.txt")
+        try write("old", target, "album/a.txt")
+        try write("kept", target, "album/sub/kept.txt")
+        model.activeLeft = true
+        model.tab.refresh(showHidden: false)
+        #expect(await waitFor { !model.tab.loading })
+        let folder = try #require(model.tab.visibleEntries.first { $0.name == "album" }).url
+        model.tab.selection = [folder]
+        model.startCopy([folder, source.appendingPathComponent("first.txt")], to: target, collision: collision, verifyCopy: true)
+        #expect(await waitFor { model.transferHistory.count == 3 && !model.busy && model.transferQueue.isEmpty })
+        func read(_ path: String) -> String? { try? String(contentsOf: target.appendingPathComponent(path), encoding: .utf8) }
+        #expect(read("album/a.txt") == "old")
+        #expect(read("album/a (2).txt") == (collision == .keepBoth ? "new" : nil))
+        #expect(read("album/sub/deep.txt") == "deep" && read("album/sub/kept.txt") == "kept")
+        #expect(read("album/only/new.txt") == "branch" && read("first.txt") == "first.txt")
+        #expect(!FileOperations.exists(target.appendingPathComponent("album (2)")))
+        #expect(model.transferHistory.allSatisfy { $0.job.verifyCopy })
+        #expect(await waitFor { !model.tab.loading })
+        #expect(model.tab.selection == (collision == .skip ? [folder] : []))
+        #expect(model.mergingFolders.isEmpty && model.alertMessage == nil)
+    }
+
+    @Test func copyIntoTheSameFolderStillKeepsBoth() async throws {
+        let (root, source, _, model) = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = source.appendingPathComponent("album")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        model.startCopy([folder], to: source, collision: .keepBoth)
+        #expect(await waitFor { FileOperations.exists(source.appendingPathComponent("album (2)")) && !model.busy })
+    }
+
     @Test func removingQueuedBatchAndStoppingAllNeverRunsRemainingSources() async throws {
         let (root, source, target, model) = try fixture()
         let gate = TransferGate()

@@ -65,13 +65,48 @@ typealias TransferExecutor = @Sendable (
         runNextTransfer()
     }
 
-    func enqueueMerge(_ plan: FolderMergePlan, collision: TransferCollision) {
+    /// A folder that already exists in the destination receives only the content, everything else is copied whole.
+    func startCopy(_ sources: [URL], to destination: URL, collision: TransferCollision, verifyCopy: Bool = false) {
+        guard canAddTransfer, !sources.isEmpty else { return }
+        let folders = sources.filter { mergesIntoExisting($0, in: destination) }
+        startTransfer(sources.filter { !folders.contains($0) }, to: destination, kind: .copy, collision: collision, verifyCopy: verifyCopy)
+        guard !folders.isEmpty else { return }
+        message = "Připravuji sloučení složek…"
+        Task {
+            for folder in folders {
+                let target = destination.appendingPathComponent(folder.lastPathComponent)
+                let result = await Task.detached(priority: .userInitiated) { Result { try FolderMergePlan.read(source: folder, target: target) } }.value
+                do {
+                    let plan = try result.get()
+                    guard canAddTransfer else { throw CommanderError.message("Probíhá jiná operace. Zkuste to po jejím dokončení.") }
+                    if plan.batches.isEmpty {
+                        unmark([folder])
+                        message = "\(folder.lastPathComponent): v cíli už nic nechybí"
+                    } else { enqueueMerge(plan, collision: collision, verifyCopy: verifyCopy, folder: folder) }
+                } catch { alertMessage = "Složku \(folder.lastPathComponent) se nepodařilo sloučit. \(error.localizedDescription)" }
+            }
+        }
+    }
+
+    /// Links, the same folder and nested folders keep the ordinary copy with its own checks.
+    private func mergesIntoExisting(_ source: URL, in destination: URL) -> Bool {
+        func folderPath(_ url: URL) -> String? {
+            var info = stat()
+            guard url.isFileURL, lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return nil }
+            return url.resolvingSymlinksInPath().standardizedFileURL.path
+        }
+        guard let from = folderPath(source), let to = folderPath(destination.appendingPathComponent(source.lastPathComponent)) else { return false }
+        return from != to && !from.hasPrefix(to + "/") && !to.hasPrefix(from + "/")
+    }
+
+    func enqueueMerge(_ plan: FolderMergePlan, collision: TransferCollision, verifyCopy: Bool = false, folder: URL? = nil) {
         guard canAddTransfer, !plan.batches.isEmpty else { return }
         let jobs = plan.batches.map { batch in
             QueuedTransfer(id: UUID(), sources: batch.sources, destination: batch.destination.url, kind: .copy,
-                           collision: collision, verifyCopy: false, mergeDestination: batch.destination)
+                           collision: collision, verifyCopy: verifyCopy, mergeDestination: batch.destination)
         }
         guard saveWaitingTransfers(transferQueue + jobs) else { return }
+        if let folder { mergingFolders[folder] = Set(jobs.map(\.id)) }
         message = "Slučování složek: zařazeno \(jobs.count) dávek"
         runNextTransfer()
     }
@@ -133,6 +168,7 @@ typealias TransferExecutor = @Sendable (
             transferStopping = false
             busy = false
             unmark(report.completed)
+            finishMerging(job, complete: !report.cancelled && report.skipped.isEmpty && report.failures.isEmpty)
             refreshAll()
             let finished = FinishedTransfer(job: job, report: report)
             rememberTransfer(finished)
@@ -151,6 +187,14 @@ typealias TransferExecutor = @Sendable (
             if terminateAfterTransfer { NSApp.reply(toApplicationShouldTerminate: true) }
             else { runNextTransfer() }
         }
+    }
+
+    /// A merged folder loses its mark after its last batch, a skipped or failed item keeps it.
+    private func finishMerging(_ job: QueuedTransfer, complete: Bool) {
+        guard let folder = mergingFolders.first(where: { $0.value.contains(job.id) })?.key else { return }
+        mergingFolders[folder]?.remove(job.id)
+        if !complete { mergingFolders[folder] = nil }
+        else if mergingFolders[folder]?.isEmpty == true { mergingFolders[folder] = nil; unmark([folder]) }
     }
 
     func resolveTransferConflict(_ conflict: TransferConflict, decision: TransferConflictDecision) {
