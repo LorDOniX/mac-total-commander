@@ -88,8 +88,10 @@ struct TransferQueueStoreTests {
         let encoded = try JSONEncoder().encode(plain)
         // Queues saved before masks existed have no such key.
         #expect(!String(decoding: encoded, as: UTF8.self).contains("nameMask"))
+        #expect(!String(decoding: encoded, as: UTF8.self).contains("answer"))
         #expect(try JSONDecoder().decode(QueuedTransfer.self, from: encoded).nameMask == nil)
         var job = plain
+        job.answer = .replaceOlder
         job.nameMask = "*.bak"
         #expect(job.destinationTitle == target.path + "/*.bak")
         try store.begin(job, waiting: [])
@@ -98,6 +100,7 @@ struct TransferQueueStoreTests {
         restored.resolveTransferRecovery(keepRemaining: true, retryCurrent: true)
         #expect(restored.transferQueue.map(\.sources) == [[files[0]], [files[1]]])
         #expect(restored.transferQueue.allSatisfy { $0.nameMask == "*.bak" })
+        #expect(restored.transferQueue.map(\.answer) == [nil, .replaceOlder])
     }
 
     @Test func failedDurableDequeueKeepsJobPausedAndPreventsFileChanges() throws {

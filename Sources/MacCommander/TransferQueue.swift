@@ -13,6 +13,8 @@ struct QueuedTransfer: Identifiable, Codable, Sendable {
     var nameMask: String?
     /// Batches of one copy share the answer given for all conflicts.
     var group: UUID?
+    /// Chosen in the dialog, answers the questions of `ask`.
+    var answer: ConflictAnswer?
     var destinationTitle: String { nameMask.map { destination.appendingPathComponent($0).path } ?? destination.path }
     var title: String {
         guard kind == .copy else { return "Přesun" }
@@ -24,7 +26,9 @@ struct QueuedTransfer: Identifiable, Codable, Sendable {
         return first.lastPathComponent + (sources.count > 1 ? " a dalších \(sources.count - 1)" : "")
     }
     var collisionTitle: String {
-        switch collision {
+        if answer == .replace { return "Nahradit existující soubory" }
+        if answer == .replaceOlder { return "Nahradit jen starší soubory" }
+        return switch collision {
         case .fail: "Při kolizi ohlásit chybu"
         case .skip: "Přeskočit existující"
         case .keepBoth: "Ponechat obě"
@@ -49,7 +53,25 @@ struct FinishedTransfer: Identifiable, Sendable {
     }
 }
 
-enum ConflictAnswer: Equatable { case skip, replace, replaceOlder }
+enum ConflictAnswer: String, Codable, Sendable { case skip, replace, replaceOlder }
+
+/// Names whose automatic replacement could destroy another source of the same batch.
+struct RiskyNames {
+    let job: UUID
+    private let repeated: Set<String>
+    private let paths: Set<String>
+
+    init(_ job: QueuedTransfer) {
+        self.job = job.id
+        var seen: Set<String> = []
+        repeated = Set(job.sources.map { Self.key($0.lastPathComponent) }.filter { !seen.insert($0).inserted })
+        paths = Set(job.sources.map { Self.key($0.path) })
+    }
+    func contain(_ conflict: TransferConflict) -> Bool {
+        repeated.contains(Self.key(conflict.source.lastPathComponent)) || paths.contains(Self.key(conflict.target.path))
+    }
+    private static func key(_ text: String) -> String { text.precomposedStringWithCanonicalMapping.lowercased() }
+}
 
 struct MergingFolder {
     var jobs: Set<UUID>
@@ -67,21 +89,23 @@ typealias TransferExecutor = @Sendable (
     var canAddTransfer: Bool { !terminateAfterTransfer && (!busy || activeTransfer != nil) }
 
     func startTransfer(_ sources: [URL], to destination: URL, kind: TransferKind, collision: TransferCollision, verifyCopy: Bool = false,
-                       nameMask: String? = nil, group: UUID? = nil) {
+                       nameMask: String? = nil, group: UUID? = nil, answer: ConflictAnswer? = nil) {
         guard canAddTransfer, !sources.isEmpty else { return }
         let job = QueuedTransfer(id: UUID(), sources: sources, destination: destination, kind: kind, collision: collision, verifyCopy: verifyCopy,
-                                 nameMask: nameMask, group: group)
+                                 nameMask: nameMask, group: group, answer: answer)
         guard saveWaitingTransfers(transferQueue + [job]) else { return }
         if busy || transferQueuePaused { message = "Zařazeno do fronty: \(job.title) · \(sources.count) položek → \(job.destinationTitle)" }
         runNextTransfer()
     }
 
     /// A folder that already exists in the destination receives only the content, everything else is transferred whole.
-    func startMergingTransfer(_ sources: [URL], to destination: URL, kind: TransferKind, collision: TransferCollision, verifyCopy: Bool = false) {
+    func startMergingTransfer(_ sources: [URL], to destination: URL, kind: TransferKind, collision: TransferCollision, verifyCopy: Bool = false,
+                              answer: ConflictAnswer? = nil) {
         guard canAddTransfer, !sources.isEmpty else { return }
         let folders = sources.filter { mergesIntoExisting($0, in: destination) }
         let group = UUID()
-        startTransfer(sources.filter { !folders.contains($0) }, to: destination, kind: kind, collision: collision, verifyCopy: verifyCopy, group: group)
+        startTransfer(sources.filter { !folders.contains($0) }, to: destination, kind: kind, collision: collision, verifyCopy: verifyCopy,
+                      group: group, answer: answer)
         guard !folders.isEmpty else { return }
         message = "Připravuji sloučení složek…"
         planningGroups.insert(group)
@@ -99,7 +123,7 @@ typealias TransferExecutor = @Sendable (
                         message = "\(folder.lastPathComponent): v cíli už nic nechybí"
                         if kind == .move { refreshAll() }
                         if !failures.isEmpty { alertMessage = failures.joined(separator: "\n") }
-                    } else { enqueueMerge(plan, kind: kind, collision: collision, verifyCopy: verifyCopy, folder: folder, group: group) }
+                    } else { enqueueMerge(plan, kind: kind, collision: collision, verifyCopy: verifyCopy, folder: folder, group: group, answer: answer) }
                 } catch { alertMessage = "Složku \(folder.lastPathComponent) se nepodařilo sloučit. \(error.localizedDescription)" }
             }
         }
@@ -117,11 +141,11 @@ typealias TransferExecutor = @Sendable (
     }
 
     func enqueueMerge(_ plan: FolderMergePlan, kind: TransferKind = .copy, collision: TransferCollision, verifyCopy: Bool = false,
-                      folder: URL? = nil, group: UUID = UUID()) {
+                      folder: URL? = nil, group: UUID = UUID(), answer: ConflictAnswer? = nil) {
         guard canAddTransfer, !plan.batches.isEmpty else { return }
         let jobs = plan.batches.map { batch in
             QueuedTransfer(id: UUID(), sources: batch.sources, destination: batch.destination.url, kind: kind,
-                           collision: collision, verifyCopy: verifyCopy, mergeDestination: batch.destination, group: group)
+                           collision: collision, verifyCopy: verifyCopy, mergeDestination: batch.destination, group: group, answer: answer)
         }
         guard saveWaitingTransfers(transferQueue + jobs) else { return }
         if let folder {
@@ -249,12 +273,10 @@ typealias TransferExecutor = @Sendable (
     }
 
     private func answerForAll(_ conflict: TransferConflict, in job: QueuedTransfer) -> TransferConflictDecision? {
-        guard let answer = conflictAnswers[job.group ?? job.id] else { return nil }
+        guard let answer = conflictAnswers[job.group ?? job.id] ?? job.answer else { return nil }
         if answer == .skip { return .skip }
-        // Two sources of the same name would replace each other.
-        func key(_ url: URL) -> String { url.lastPathComponent.precomposedStringWithCanonicalMapping.lowercased() }
-        let unique = job.sources.filter { key($0) == key(conflict.source) }.count == 1
-        guard conflict.canReplace && unique else { return nil }
+        if riskyNames?.job != job.id { riskyNames = RiskyNames(job) }
+        guard conflict.canReplace, riskyNames?.contain(conflict) == false else { return nil }
         return answer == .replace || conflict.targetIsOlder ? .replace : .skip
     }
 
@@ -290,7 +312,7 @@ typealias TransferExecutor = @Sendable (
         if keepRemaining && !sources.isEmpty {
             waiting.insert(QueuedTransfer(id: UUID(), sources: sources, destination: job.destination, kind: job.kind,
                                           collision: job.collision, verifyCopy: job.verifyCopy, mergeDestination: job.mergeDestination,
-                                          nameMask: job.nameMask), at: 0)
+                                          nameMask: job.nameMask, answer: job.answer), at: 0)
         }
         if retryCurrent, let source = recovery.currentSource {
             waiting.insert(QueuedTransfer(id: UUID(), sources: [source], destination: job.destination, kind: job.kind,

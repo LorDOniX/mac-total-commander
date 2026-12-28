@@ -555,6 +555,7 @@ final class CommanderModel {
     @ObservationIgnored weak var rightDriveAnchor: NSView?
     @ObservationIgnored var mergingFolders: [URL: MergingFolder] = [:]
     @ObservationIgnored var conflictAnswers: [UUID: ConflictAnswer] = [:]
+    @ObservationIgnored var riskyNames: RiskyNames?
     @ObservationIgnored var planningGroups: Set<UUID> = []
     @ObservationIgnored var transferExecutor: TransferExecutor = { job, cancellation, checkpoint, progress in
         FileOperations.transfer(job.sources, to: job.destination, kind: job.kind, collision: job.collision,
@@ -793,7 +794,9 @@ final class CommanderModel {
         let label = NSTextField(labelWithString: "Při shodě názvu:")
         label.frame = NSRect(x: 0, y: 31 + offset, width: 440, height: 20)
         let choice = NSPopUpButton(frame: NSRect(x: 0, y: offset, width: 440, height: 27))
-        choice.addItems(withTitles: ["Zeptat se u každé kolize", "Přeskočit existující", "Ponechat obě – přidat číslo do názvu"])
+        choice.addItems(withTitles: ["Zeptat se u každé kolize", "Přeskočit existující", "Ponechat obě – přidat číslo do názvu",
+                                     "Nahradit existující soubory", "Nahradit jen starší soubory"])
+        choice.toolTip = "Nahrazené soubory nejdou do Koše."
         choice.setAccessibilityLabel("Postup při shodě názvu")
         let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 440, height: 82 + offset))
         for view in [field, label, choice] { accessory.addSubview(view) }
@@ -810,11 +813,11 @@ final class CommanderModel {
         do {
             let (destination, mask) = try TransferNameMask.destination(field.stringValue, relativeTo: base, names: names)
             tab.saveSelection()
-            let policies: [TransferCollision] = [.ask, .skip, .keepBoth]
-            let collision = policies[max(0, choice.indexOfSelectedItem)]
+            let policies: [(TransferCollision, ConflictAnswer?)] = [(.ask, nil), (.skip, nil), (.keepBoth, nil), (.ask, .replace), (.ask, .replaceOlder)]
+            let (collision, answer) = policies[max(0, choice.indexOfSelectedItem)]
             let verifyCopy = kind == .copy && verify.state == .on
-            if mask == nil { startMergingTransfer(sources, to: destination, kind: kind, collision: collision, verifyCopy: verifyCopy) }
-            else { startTransfer(sources, to: destination, kind: kind, collision: collision, verifyCopy: verifyCopy, nameMask: mask) }
+            if mask == nil { startMergingTransfer(sources, to: destination, kind: kind, collision: collision, verifyCopy: verifyCopy, answer: answer) }
+            else { startTransfer(sources, to: destination, kind: kind, collision: collision, verifyCopy: verifyCopy, nameMask: mask, answer: answer) }
             if response == .alertThirdButtonReturn { transferManagerRequest += 1 }
         } catch { alertMessage = error.localizedDescription }
     }

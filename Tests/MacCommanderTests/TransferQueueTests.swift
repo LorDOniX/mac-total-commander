@@ -1,6 +1,6 @@
 import AppKit
 import Foundation
-import CommanderCore
+@testable import CommanderCore
 import Testing
 @testable import MacCommander
 
@@ -216,6 +216,39 @@ struct TransferQueueTests {
             let text = try String(contentsOf: target.appendingPathComponent(path), encoding: .utf8)
             #expect(text == (path.hasSuffix("older") ? "new" : "original"), "\(path)")
         }
+    }
+
+    @Test(arguments: [ConflictAnswer.replace, .replaceOlder]) func answerFromTheDialogNeedsNoQuestion(answer: ConflictAnswer) async throws {
+        let (root, source, target, model) = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let old = Date(timeIntervalSince1970: 1_600_000_000)
+        let paths = ["album/older", "album/sub/newer", "plain-older"]
+        for (base, text) in [(source, "new"), (target, "original")] {
+            for path in paths {
+                let file = base.appendingPathComponent(path)
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data(text.utf8).write(to: file)
+                if (base == target) == path.hasSuffix("older") { try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: file.path) }
+            }
+        }
+        model.startMergingTransfer(["album", "plain-older"].map(source.appendingPathComponent), to: target, kind: .copy, collision: .ask, answer: answer)
+        #expect(await waitFor { model.transferHistory.count == 3 && !model.busy })
+        for path in paths {
+            let text = try String(contentsOf: target.appendingPathComponent(path), encoding: .utf8)
+            #expect(text == (answer == .replace || path.hasSuffix("older") ? "new" : "original"), "\(path)")
+        }
+        #expect(model.transferHistory.allSatisfy { $0.job.collisionTitle.hasPrefix("Nahradit") })
+    }
+
+    @Test func dialogAnswerAsksBeforeReplacingAnotherSource() {
+        let folder = URL(fileURLWithPath: "/tmp/commander-names")
+        let files = ["1a", "11a"].map { folder.appendingPathComponent($0) }
+        let names = RiskyNames(QueuedTransfer(id: UUID(), sources: files, destination: folder, kind: .copy, collision: .ask, verifyCopy: false))
+        func conflict(_ target: String) -> TransferConflict {
+            TransferConflict(source: files[0], target: folder.appendingPathComponent(target), canReplace: true, sourceDetails: nil, targetDetails: nil)
+        }
+        #expect(names.contain(conflict("11a")))
+        #expect(!names.contain(conflict("free")))
     }
 
     @Test func replaceAllAsksWhenSourcesShareAName() async throws {
