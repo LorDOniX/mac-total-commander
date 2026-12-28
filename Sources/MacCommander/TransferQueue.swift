@@ -49,6 +49,8 @@ struct FinishedTransfer: Identifiable, Sendable {
     }
 }
 
+enum ConflictAnswer: Equatable { case skip, replace, replaceOlder }
+
 struct MergingFolder {
     var jobs: Set<UUID>
     var complete = true
@@ -247,11 +249,13 @@ typealias TransferExecutor = @Sendable (
     }
 
     private func answerForAll(_ conflict: TransferConflict, in job: QueuedTransfer) -> TransferConflictDecision? {
-        guard let answer = conflictAnswers[job.group ?? job.id], answer == .replace else { return conflictAnswers[job.group ?? job.id] }
+        guard let answer = conflictAnswers[job.group ?? job.id] else { return nil }
+        if answer == .skip { return .skip }
         // Two sources of the same name would replace each other.
         func key(_ url: URL) -> String { url.lastPathComponent.precomposedStringWithCanonicalMapping.lowercased() }
         let unique = job.sources.filter { key($0) == key(conflict.source) }.count == 1
-        return conflict.canReplace && unique ? answer : nil
+        guard conflict.canReplace && unique else { return nil }
+        return answer == .replace || conflict.targetIsOlder ? .replace : .skip
     }
 
     private func forgetFinishedAnswers() {
@@ -260,9 +264,20 @@ typealias TransferExecutor = @Sendable (
         conflictAnswers = conflictAnswers.filter { used.contains($0.key) }
     }
 
-    func resolveTransferConflict(_ conflict: TransferConflict, decision: TransferConflictDecision, forAll: Bool = false) {
+    func resolveTransferConflict(_ conflict: TransferConflict, forAll answer: ConflictAnswer) {
+        guard transferConflict?.id == conflict.id, let job = activeTransfer else { return }
+        let decision: TransferConflictDecision = switch answer {
+        case .skip: .skip
+        case .replace: .replace
+        case .replaceOlder: conflict.targetIsOlder ? .replace : .skip
+        }
+        guard conflict.canReplace || answer == .skip else { return }
+        conflictAnswers[job.group ?? job.id] = answer
+        resolveTransferConflict(conflict, decision: decision)
+    }
+
+    func resolveTransferConflict(_ conflict: TransferConflict, decision: TransferConflictDecision) {
         guard transferConflict?.id == conflict.id, decision != .replace || conflict.canReplace else { return }
-        if forAll, let job = activeTransfer { conflictAnswers[job.group ?? job.id] = decision }
         transferConflict = nil
         transferCancellation?.resolve(conflict.id, with: decision)
     }

@@ -26,7 +26,9 @@ private final class TransferGate: @unchecked Sendable {
     }
 }
 
+// Waiting transfers block their threads, parallel tests would use up the pool.
 @MainActor
+@Suite(.serialized)
 struct TransferQueueTests {
     private func fixture() throws -> (URL, URL, URL, CommanderModel) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("commander-queue-\(UUID().uuidString)")
@@ -160,8 +162,8 @@ struct TransferQueueTests {
         #expect(model.mergingFolders.isEmpty && model.alertMessage == nil)
     }
 
-    @Test(arguments: [TransferConflictDecision.skip, .replace])
-    func answerForAllCoversOneMergeAndNotTheNextCopy(decision: TransferConflictDecision) async throws {
+    @Test(arguments: [ConflictAnswer.skip, .replace])
+    func answerForAllCoversOneMergeAndNotTheNextCopy(answer: ConflictAnswer) async throws {
         let (root, source, target, model) = try fixture()
         defer { try? FileManager.default.removeItem(at: root) }
         let paths = ["album/a.txt", "album/b.txt", "album/sub/c.txt", "docs/d.txt"]
@@ -177,14 +179,43 @@ struct TransferQueueTests {
         }
         model.startMergingTransfer(["album", "docs", "plain.txt"].map(source.appendingPathComponent), to: target, kind: .copy, collision: .ask)
         #expect(await waitFor { model.transferConflict != nil })
-        model.resolveTransferConflict(try #require(model.transferConflict), decision: decision, forAll: true)
+        model.resolveTransferConflict(try #require(model.transferConflict), forAll: answer)
         #expect(await waitFor { model.transferHistory.count == 4 && !model.busy && model.planningGroups.isEmpty })
-        #expect(contents() == [decision == .replace ? "new" : "old"])
+        #expect(contents() == [answer == .replace ? "new" : "old"])
         #expect(model.transferConflict == nil && model.conflictAnswers.isEmpty)
         model.startMergingTransfer([source.appendingPathComponent("plain.txt")], to: target, kind: .copy, collision: .ask)
         #expect(await waitFor { model.transferConflict != nil })
         model.stopAllTransfers()
         #expect(await waitFor { !model.busy })
+    }
+
+    @Test(arguments: ["older", "same", "newer"]) func replaceOlderComparesDatesInEveryFolder(first: String) async throws {
+        let (root, source, target, model) = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        let ages = ["older": -60.0, "same": 0, "newer": 60]
+        // The first question starts with a different age each time.
+        let paths = ["album/0-\(first)", "album/1-older", "album/1-same", "album/1-newer", "album/sub/2-older", "album/sub/2-newer"]
+        for (base, text) in [(source, "new"), (target, "original")] {
+            for path in paths {
+                let file = base.appendingPathComponent(path)
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data(text.utf8).write(to: file)
+                let age = base == target ? try #require(ages[String(path.split(separator: "-")[1])]) : 0
+                try FileManager.default.setAttributes([.modificationDate: date.addingTimeInterval(age)], ofItemAtPath: file.path)
+            }
+        }
+        model.startMergingTransfer([source.appendingPathComponent("album")], to: target, kind: .copy, collision: .ask)
+        #expect(await waitFor { model.transferConflict != nil })
+        let conflict = try #require(model.transferConflict)
+        #expect(conflict.sourceDetails?.bytes == 3 && conflict.targetDetails?.bytes == 8)
+        #expect(conflict.sourceDetails?.modified == date)
+        model.resolveTransferConflict(conflict, forAll: .replaceOlder)
+        #expect(await waitFor { model.transferHistory.count == 2 && !model.busy })
+        for path in paths {
+            let text = try String(contentsOf: target.appendingPathComponent(path), encoding: .utf8)
+            #expect(text == (path.hasSuffix("older") ? "new" : "original"), "\(path)")
+        }
     }
 
     @Test func replaceAllAsksWhenSourcesShareAName() async throws {
@@ -198,7 +229,7 @@ struct TransferQueueTests {
         try Data("old".utf8).write(to: target.appendingPathComponent("first.txt"))
         model.startTransfer(files, to: target, kind: .move, collision: .ask)
         #expect(await waitFor { model.transferConflict?.source == files[0] })
-        model.resolveTransferConflict(try #require(model.transferConflict), decision: .replace, forAll: true)
+        model.resolveTransferConflict(try #require(model.transferConflict), forAll: .replace)
         #expect(await waitFor { model.transferConflict?.source == files[1] })
         model.resolveTransferConflict(try #require(model.transferConflict), decision: .keepBoth)
         #expect(await waitFor { !model.busy })

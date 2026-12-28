@@ -40,24 +40,32 @@ struct TransferView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text("V cíli už existuje položka se stejným názvem.").fontWeight(.medium)
                         Text("Zdroj: \(conflict.source.path)").textSelection(.enabled)
+                        conflictDetails(conflict.sourceDetails, newer: conflict.targetIsOlder)
                         Text("Cíl: \(conflict.target.path)").textSelection(.enabled)
+                        conflictDetails(conflict.targetDetails, newer: conflict.sourceIsOlder)
                         HStack {
                             Button("Přeskočit  ⌘1") { model.resolveTransferConflict(conflict, decision: .skip) }
                                 .keyboardShortcut("1", modifiers: .command)
                                 .focused($skipFocused)
                                 .onChange(of: conflict.id, initial: true) { skipFocused = true }
-                            Button("Přeskočit vše  ⌥⌘1") { model.resolveTransferConflict(conflict, decision: .skip, forAll: true) }
-                                .keyboardShortcut("1", modifiers: [.command, .option])
-                                .help("Přeskočí i všechny další kolize tohoto kopírování nebo přesunu.")
                             Button("Ponechat obě  ⌘2") { model.resolveTransferConflict(conflict, decision: .keepBoth) }
                                 .keyboardShortcut("2", modifiers: .command)
                             Button("Nahradit soubor  ⌘3") { model.resolveTransferConflict(conflict, decision: .replace) }
                                 .keyboardShortcut("3", modifiers: .command)
                                 .disabled(!conflict.canReplace)
-                            Button("Nahradit vše  ⌥⌘3") { model.resolveTransferConflict(conflict, decision: .replace, forAll: true) }
+                        }
+                        HStack {
+                            Button("Přeskočit vše  ⌥⌘1") { model.resolveTransferConflict(conflict, forAll: .skip) }
+                                .keyboardShortcut("1", modifiers: [.command, .option])
+                                .help("Přeskočí i všechny další kolize tohoto kopírování nebo přesunu.")
+                            Button("Nahradit vše  ⌥⌘3") { model.resolveTransferConflict(conflict, forAll: .replace) }
                                 .keyboardShortcut("3", modifiers: [.command, .option])
                                 .disabled(!conflict.canReplace)
                                 .help("Nahradí i všechny další stejnojmenné soubory. Původní verze nejde vrátit.")
+                            Button("Nahradit starší  ⌥⌘4") { model.resolveTransferConflict(conflict, forAll: .replaceOlder) }
+                                .keyboardShortcut("4", modifiers: [.command, .option])
+                                .disabled(!conflict.canReplace)
+                                .help("Nahradí soubory, které jsou v cíli starší než zdroj, ostatní přeskočí. Původní verze nejde vrátit.")
                         }
                     }
                 } else {
@@ -106,4 +114,12 @@ struct TransferView: View {
         return progress.verifying ? "Ověřuji obsah kopie…" : model.operationTitle
     }
     private func bytes(_ value: Int64) -> String { DisplayFormat.size(value, exact: false) }
+
+    @ViewBuilder private func conflictDetails(_ details: TransferConflict.Details?, newer: Bool) -> some View {
+        if let details {
+            let size = details.bytes.map { "\($0.formatted()) B · " } ?? ""
+            Text(size + details.modified.formatted(date: .numeric, time: .standard) + (newer ? " · novější" : ""))
+                .foregroundStyle(.secondary).monospacedDigit()
+        }
+    }
 }

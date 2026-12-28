@@ -254,19 +254,25 @@ struct CommanderView: View {
            let handled = model.terminal?.route(event) { return handled }
         if model.handleTextShortcut(event) { return true }
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
-        let forAll = flags == [.command, .option]
-        if flags == .command || forAll, let conflict = model.transferConflict,
+        if flags == .command || flags == [.command, .option], let conflict = model.transferConflict,
            let window = event.window, window.sheets.isEmpty, NSApp.modalWindow == nil,
            window === model.mainWindow || window === model.queueWindow {
-            let decision: TransferConflictDecision? = switch event.keyCode {
-            case 18: .skip
-            case 19: forAll ? nil : .keepBoth
-            case 20: conflict.canReplace ? .replace : nil
-            default: nil
-            }
-            if let decision {
-                model.resolveTransferConflict(conflict, decision: decision, forAll: forAll)
-                return true
+            if flags == .command {
+                let decision: TransferConflictDecision? = switch event.keyCode {
+                case 18: .skip
+                case 19: .keepBoth
+                case 20: conflict.canReplace ? .replace : nil
+                default: nil
+                }
+                if let decision { model.resolveTransferConflict(conflict, decision: decision); return true }
+            } else {
+                let answer: ConflictAnswer? = switch event.keyCode {
+                case 18: .skip
+                case 20: conflict.canReplace ? .replace : nil
+                case 21: conflict.canReplace ? .replaceOlder : nil
+                default: nil
+                }
+                if let answer { model.resolveTransferConflict(conflict, forAll: answer); return true }
             }
         }
         if model.commandLineFocused, event.window === model.mainWindow, NSApp.modalWindow == nil {

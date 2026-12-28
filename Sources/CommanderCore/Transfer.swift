@@ -8,6 +8,29 @@ public struct TransferConflict: Identifiable, Sendable {
     public let source: URL
     public let target: URL
     public let canReplace: Bool
+    public let sourceDetails: Details?
+    public let targetDetails: Details?
+
+    public struct Details: Sendable {
+        /// Only regular files have a size worth showing.
+        public let bytes: Int64?
+        public let modified: Date
+
+        init?(_ identity: TransferFileIdentity?) {
+            guard let identity else { return nil }
+            bytes = identity.isRegular ? Int64(identity.size) : nil
+            modified = Date(timeIntervalSince1970: Double(identity.modifiedSeconds) + Double(identity.modifiedNanos) / 1_000_000_000)
+        }
+    }
+
+    public var targetIsOlder: Bool {
+        guard let sourceDetails, let targetDetails else { return false }
+        return targetDetails.modified < sourceDetails.modified
+    }
+    public var sourceIsOlder: Bool {
+        guard let sourceDetails, let targetDetails else { return false }
+        return sourceDetails.modified < targetDetails.modified
+    }
 }
 
 public enum TransferConflictDecision: Sendable { case skip, keepBoth, replace, stop }
@@ -330,7 +353,8 @@ extension FileOperations {
                             let identity = TransferFileIdentity(target)
                             let canReplace = sourceIdentity?.isRegular == true && identity?.isRegular == true &&
                                 sourceIdentity?.refersToSameObject(as: identity) == false
-                            let conflict = TransferConflict(source: source, target: target, canReplace: canReplace)
+                            let conflict = TransferConflict(source: source, target: target, canReplace: canReplace,
+                                                            sourceDetails: .init(sourceIdentity), targetDetails: .init(identity))
                             switch cancellation.ask(conflict) {
                             case .skip: return nil
                             case .stop: throw TransferStopped.cancelled
