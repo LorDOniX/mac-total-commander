@@ -113,6 +113,7 @@ Skripty ukládají build a cache do `.build`. Pokud Xcode nemá volitelný kompi
 | Backspace | Při psaní smazat poslední znak, jinak přejít do nadřazené složky |
 | Cmd+T / Cmd+W | Nový / zavřít tab (poslední tab zůstane) |
 | Ctrl+Tab / Ctrl+Shift+Tab | Další / předchozí tab aktivního panelu |
+| Option+F1 / Option+F2 | Vybrat místo nebo disk pro levý / pravý panel |
 | Cmd+L | Zaměřit cestu aktivního panelu a označit ji k přepsání |
 | Escape v poli cesty | Vrátit původní cestu a zaměřit seznam |
 | Cmd+D | Přidat/odebrat současnou složku z oblíbených |

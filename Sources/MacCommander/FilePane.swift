@@ -190,7 +190,8 @@ struct FolderContents<TabBar: View>: View {
                 Image(systemName: "folder.fill").foregroundStyle(CommanderStyle.folder)
                 Text(locationName).lineLimit(1).font(.system(size: 12, weight: .semibold))
             }.padding(.horizontal, 8).frame(height: 26).background(Color(white: isActive ? 0.86 : 0.89), in: RoundedRectangle(cornerRadius: 5))
-        }.menuStyle(.borderlessButton).fixedSize().frame(maxWidth: 155).help("Místa a disky")
+        }.menuStyle(.borderlessButton).fixedSize().frame(maxWidth: 155).help(isLeft ? "Místa a disky · ⌥F1" : "Místa a disky · ⌥F2")
+            .background(DriveMenuAnchor(model: model, isLeft: isLeft))
     }
 
     private var locationName: String {

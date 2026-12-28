@@ -333,6 +333,8 @@ struct CommanderView: View {
         case (.shift, 96): model.transfer(.copy, inSameFolder: true)
         case (.shift, 118): model.newTextFile()
         case (.command, 123), (.command, 124): model.openCursorInOtherPanel()
+        case (.option, 122): model.showDriveMenu(left: true)
+        case (.option, 120): model.showDriveMenu(left: false)
         case (.option, 96): model.packArchive()
         case (.option, 98): if model.tab.remote == nil { model.showSearch = true }
         case (.option, 101): model.unpackArchive()

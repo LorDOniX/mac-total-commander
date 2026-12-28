@@ -220,6 +220,9 @@ struct CommanderCommands: Commands {
         Button("Go to root") { model.tab.navigate(model.tab.remote?.url("/") ?? URL(fileURLWithPath: "/"), showHidden: model.preferences.showHidden) }.keyboardShortcut(.delete, modifiers: [.shift])
         Button("Go home") { model.tab.navigate(FileManager.default.homeDirectoryForCurrentUser, showHidden: model.preferences.showHidden) }
         Divider()
+        Button("Drives in left panel…") { model.showDriveMenu(left: true) }.keyboardShortcut("\u{F704}", modifiers: [.option])
+        Button("Drives in right panel…") { model.showDriveMenu(left: false) }.keyboardShortcut("\u{F705}", modifiers: [.option])
+        Divider()
         Button("Change current location") { model.pathFocusRequest += 1 }.keyboardShortcut("g")
         Button("Edit path") { model.pathFocusRequest += 1 }.keyboardShortcut("l")
         Button("Connect to server…") { model.showServers = true }.keyboardShortcut("k").disabled(model.busy)

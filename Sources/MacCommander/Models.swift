@@ -551,6 +551,8 @@ final class CommanderModel {
     @ObservationIgnored private(set) var transferQueueStore: TransferQueueStore?
     var transferHistory: [FinishedTransfer] = []
     var transferQueuePaused = false
+    @ObservationIgnored weak var leftDriveAnchor: NSView?
+    @ObservationIgnored weak var rightDriveAnchor: NSView?
     @ObservationIgnored var mergingFolders: [URL: MergingFolder] = [:]
     @ObservationIgnored var conflictAnswers: [UUID: ConflictAnswer] = [:]
     @ObservationIgnored var planningGroups: Set<UUID> = []
