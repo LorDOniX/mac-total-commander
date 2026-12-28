@@ -42,7 +42,7 @@ extension CommanderModel {
             }
             return
         }
-        startCopy(sources, to: destination, collision: .ask)
+        startMergingTransfer(sources, to: destination, kind: .copy, collision: .ask)
     }
 }
 

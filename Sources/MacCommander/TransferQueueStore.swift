@@ -97,7 +97,7 @@ final class TransferQueueStore: @unchecked Sendable {
               Set(jobs.map(\.id)).count == jobs.count,
               jobs.allSatisfy({ job in
                   !job.sources.isEmpty && job.sources.allSatisfy(isLocalPath) && isLocalPath(job.destination) &&
-                      (job.mergeDestination.map { $0.url.path == job.destination.path && job.kind == .copy } ?? true)
+                      (job.mergeDestination.map { $0.url.path == job.destination.path } ?? true)
               }),
               restored.active.map(validRecovery) ?? true else {
             throw CommanderError.message("Uložená fronta nemá podporovaný formát.")

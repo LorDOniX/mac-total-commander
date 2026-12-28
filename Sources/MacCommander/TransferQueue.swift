@@ -49,6 +49,13 @@ struct FinishedTransfer: Identifiable, Sendable {
     }
 }
 
+struct MergingFolder {
+    var jobs: Set<UUID>
+    var complete = true
+    /// Source folders a move leaves behind, the deepest first.
+    let leftovers: [URL]
+}
+
 typealias TransferExecutor = @Sendable (
     QueuedTransfer, TransferCancellation, @escaping @Sendable (Int, URL) throws -> Void,
     @escaping @Sendable (TransferProgress) -> Void
@@ -67,12 +74,12 @@ typealias TransferExecutor = @Sendable (
         runNextTransfer()
     }
 
-    /// A folder that already exists in the destination receives only the content, everything else is copied whole.
-    func startCopy(_ sources: [URL], to destination: URL, collision: TransferCollision, verifyCopy: Bool = false) {
+    /// A folder that already exists in the destination receives only the content, everything else is transferred whole.
+    func startMergingTransfer(_ sources: [URL], to destination: URL, kind: TransferKind, collision: TransferCollision, verifyCopy: Bool = false) {
         guard canAddTransfer, !sources.isEmpty else { return }
         let folders = sources.filter { mergesIntoExisting($0, in: destination) }
         let group = UUID()
-        startTransfer(sources.filter { !folders.contains($0) }, to: destination, kind: .copy, collision: collision, verifyCopy: verifyCopy, group: group)
+        startTransfer(sources.filter { !folders.contains($0) }, to: destination, kind: kind, collision: collision, verifyCopy: verifyCopy, group: group)
         guard !folders.isEmpty else { return }
         message = "Připravuji sloučení složek…"
         planningGroups.insert(group)
@@ -85,15 +92,18 @@ typealias TransferExecutor = @Sendable (
                     let plan = try result.get()
                     guard canAddTransfer else { throw CommanderError.message("Probíhá jiná operace. Zkuste to po jejím dokončení.") }
                     if plan.batches.isEmpty {
+                        let failures = kind == .move ? await removeEmptyFolders(leftovers(of: plan, in: folder)) : []
                         unmark([folder])
                         message = "\(folder.lastPathComponent): v cíli už nic nechybí"
-                    } else { enqueueMerge(plan, collision: collision, verifyCopy: verifyCopy, folder: folder, group: group) }
+                        if kind == .move { refreshAll() }
+                        if !failures.isEmpty { alertMessage = failures.joined(separator: "\n") }
+                    } else { enqueueMerge(plan, kind: kind, collision: collision, verifyCopy: verifyCopy, folder: folder, group: group) }
                 } catch { alertMessage = "Složku \(folder.lastPathComponent) se nepodařilo sloučit. \(error.localizedDescription)" }
             }
         }
     }
 
-    /// Links, the same folder and nested folders keep the ordinary copy with its own checks.
+    /// Links, the same folder and nested folders keep the ordinary transfer with its own checks.
     private func mergesIntoExisting(_ source: URL, in destination: URL) -> Bool {
         func folderPath(_ url: URL) -> String? {
             var info = stat()
@@ -104,14 +114,17 @@ typealias TransferExecutor = @Sendable (
         return from != to && !from.hasPrefix(to + "/") && !to.hasPrefix(from + "/")
     }
 
-    func enqueueMerge(_ plan: FolderMergePlan, collision: TransferCollision, verifyCopy: Bool = false, folder: URL? = nil, group: UUID = UUID()) {
+    func enqueueMerge(_ plan: FolderMergePlan, kind: TransferKind = .copy, collision: TransferCollision, verifyCopy: Bool = false,
+                      folder: URL? = nil, group: UUID = UUID()) {
         guard canAddTransfer, !plan.batches.isEmpty else { return }
         let jobs = plan.batches.map { batch in
-            QueuedTransfer(id: UUID(), sources: batch.sources, destination: batch.destination.url, kind: .copy,
+            QueuedTransfer(id: UUID(), sources: batch.sources, destination: batch.destination.url, kind: kind,
                            collision: collision, verifyCopy: verifyCopy, mergeDestination: batch.destination, group: group)
         }
         guard saveWaitingTransfers(transferQueue + jobs) else { return }
-        if let folder { mergingFolders[folder] = Set(jobs.map(\.id)) }
+        if let folder {
+            mergingFolders[folder] = MergingFolder(jobs: Set(jobs.map(\.id)), leftovers: kind == .move ? leftovers(of: plan, in: folder) : [])
+        }
         message = "Slučování složek: zařazeno \(jobs.count) dávek"
         runNextTransfer()
     }
@@ -142,7 +155,7 @@ typealias TransferExecutor = @Sendable (
         let store = transferQueueStore
         let model = self
         Task {
-            let report = await Task.detached(priority: .userInitiated) {
+            var report = await Task.detached(priority: .userInitiated) {
                 executor(job, cancellation, { index, staging in
                     try store?.checkpoint(job, index: index, staging: staging)
                 }) { value in
@@ -166,6 +179,7 @@ typealias TransferExecutor = @Sendable (
                 }
                 if transferRecovery != nil { transferQueuePaused = true }
             }
+            report.failures += await finishMerging(job, complete: !report.cancelled && report.skipped.isEmpty && report.failures.isEmpty)
             transferConflict = nil
             transferCancellation = nil
             transferProgress = nil
@@ -175,7 +189,6 @@ typealias TransferExecutor = @Sendable (
             busy = false
             unmark(report.completed)
             forgetFinishedAnswers()
-            finishMerging(job, complete: !report.cancelled && report.skipped.isEmpty && report.failures.isEmpty)
             refreshAll()
             let finished = FinishedTransfer(job: job, report: report)
             rememberTransfer(finished)
@@ -197,11 +210,40 @@ typealias TransferExecutor = @Sendable (
     }
 
     /// A merged folder loses its mark after its last batch, a skipped or failed item keeps it.
-    private func finishMerging(_ job: QueuedTransfer, complete: Bool) {
-        guard let folder = mergingFolders.first(where: { $0.value.contains(job.id) })?.key else { return }
-        mergingFolders[folder]?.remove(job.id)
-        if !complete { mergingFolders[folder] = nil }
-        else if mergingFolders[folder]?.isEmpty == true { mergingFolders[folder] = nil; unmark([folder]) }
+    private func finishMerging(_ job: QueuedTransfer, complete: Bool) async -> [String] {
+        guard let (folder, current) = mergingFolders.first(where: { $0.value.jobs.contains(job.id) }) else { return [] }
+        var merging = current
+        merging.jobs.remove(job.id)
+        merging.complete = merging.complete && complete
+        mergingFolders[folder] = merging.jobs.isEmpty ? nil : merging
+        guard merging.jobs.isEmpty else { return [] }
+        if merging.complete { unmark([folder]) }
+        return await removeEmptyFolders(merging.leftovers)
+    }
+
+    /// Batches removed from the queue no longer hold back the cleanup of a moved folder.
+    private func abandonMerging(_ jobs: [QueuedTransfer]) {
+        let jobs = jobs.filter { $0.mergeDestination != nil }
+        guard !jobs.isEmpty else { return }
+        Task {
+            for job in jobs { _ = await finishMerging(job, complete: false) }
+            if jobs.contains(where: { $0.kind == .move }) { refreshAll() }
+        }
+    }
+
+    private func leftovers(of plan: FolderMergePlan, in folder: URL) -> [URL] {
+        plan.rows.filter { $0.kind == .merge }.map(\.source).reversed() + [folder]
+    }
+
+    /// `rmdir` refuses a folder that still contains anything.
+    private func removeEmptyFolders(_ folders: [URL]) async -> [String] {
+        guard !folders.isEmpty else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            folders.compactMap { folder in
+                guard rmdir(folder.path) != 0, ![ENOTEMPTY, EEXIST, ENOENT].contains(errno) else { return nil }
+                return "Prázdnou složku \(folder.path) se nepodařilo odstranit. \(String(cString: strerror(errno)))"
+            }
+        }.value
     }
 
     private func answerForAll(_ conflict: TransferConflict, in job: QueuedTransfer) -> TransferConflictDecision? {
@@ -275,6 +317,7 @@ typealias TransferExecutor = @Sendable (
         guard saveWaitingTransfers(waiting) else { return }
         var report = OperationReport(); report.cancelled = true
         rememberTransfer(FinishedTransfer(job: job, report: report))
+        abandonMerging([job])
         if activeTransfer == nil { message = "Odebráno z fronty: \(job.sourceTitle)" }
     }
     func moveQueuedTransfer(_ id: UUID, by offset: Int) {
@@ -289,6 +332,7 @@ typealias TransferExecutor = @Sendable (
         let waiting = transferQueue
         if waiting.isEmpty || saveWaitingTransfers([]) {
             for job in waiting { var report = OperationReport(); report.cancelled = true; rememberTransfer(FinishedTransfer(job: job, report: report)) }
+            abandonMerging(waiting)
             transferQueuePaused = false
             if transferCancellation == nil { message = "Čekající přenosy zrušeny" }
         }

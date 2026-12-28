@@ -61,6 +61,25 @@ struct TransferQueueStoreTests {
         #expect(!FileOperations.exists(move))
     }
 
+    @Test func mergingMoveSurvivesARestart() async throws {
+        let (root, source, target, store) = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        for base in [source, target] {
+            try FileManager.default.createDirectory(at: base.appendingPathComponent("album"), withIntermediateDirectories: false)
+        }
+        try Data("a".utf8).write(to: source.appendingPathComponent("album/a.txt"))
+        let original = CommanderModel(queueStore: store)
+        original.transferQueuePaused = true
+        original.enqueueMerge(try FolderMergePlan.read(source: source.appendingPathComponent("album"), target: target.appendingPathComponent("album")),
+                              kind: .move, collision: .ask)
+        let restored = CommanderModel(queueStore: TransferQueueStore(url: store.url))
+        #expect(restored.transferQueueStorageIssue == nil && restored.transferQueue.map(\.kind) == [.move])
+        restored.resumeTransfers()
+        for _ in 0..<400 where restored.busy { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(FileOperations.exists(target.appendingPathComponent("album/a.txt")))
+        #expect(!FileOperations.exists(source.appendingPathComponent("album/a.txt")))
+    }
+
     @Test func nameMaskSurvivesTheQueueAndRecovery() throws {
         let (root, source, target, store) = try fixture()
         defer { try? FileManager.default.removeItem(at: root) }

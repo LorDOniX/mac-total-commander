@@ -145,7 +145,7 @@ struct TransferQueueTests {
         #expect(await waitFor { !model.tab.loading })
         let folder = try #require(model.tab.visibleEntries.first { $0.name == "album" }).url
         model.tab.selection = [folder]
-        model.startCopy([folder, source.appendingPathComponent("first.txt")], to: target, collision: collision, verifyCopy: true)
+        model.startMergingTransfer([folder, source.appendingPathComponent("first.txt")], to: target, kind: .copy, collision: collision, verifyCopy: true)
         #expect(await waitFor { model.transferHistory.count == 3 && !model.busy && model.transferQueue.isEmpty })
         func read(_ path: String) -> String? { try? String(contentsOf: target.appendingPathComponent(path), encoding: .utf8) }
         #expect(read("album/a.txt") == "old")
@@ -174,13 +174,13 @@ struct TransferQueueTests {
         func contents() -> Set<String> {
             Set((paths + ["plain.txt"]).compactMap { try? String(contentsOf: target.appendingPathComponent($0), encoding: .utf8) })
         }
-        model.startCopy(["album", "docs", "plain.txt"].map(source.appendingPathComponent), to: target, collision: .ask)
+        model.startMergingTransfer(["album", "docs", "plain.txt"].map(source.appendingPathComponent), to: target, kind: .copy, collision: .ask)
         #expect(await waitFor { model.transferConflict != nil })
         model.resolveTransferConflict(try #require(model.transferConflict), decision: decision, forAll: true)
         #expect(await waitFor { model.transferHistory.count == 4 && !model.busy && model.planningGroups.isEmpty })
         #expect(contents() == [decision == .replace ? "new" : "old"])
         #expect(model.transferConflict == nil && model.conflictAnswers.isEmpty)
-        model.startCopy([source.appendingPathComponent("plain.txt")], to: target, collision: .ask)
+        model.startMergingTransfer([source.appendingPathComponent("plain.txt")], to: target, kind: .copy, collision: .ask)
         #expect(await waitFor { model.transferConflict != nil })
         model.stopAllTransfers()
         #expect(await waitFor { !model.busy })
@@ -204,12 +204,57 @@ struct TransferQueueTests {
         #expect(FileOperations.exists(target.appendingPathComponent("first (2).txt")))
     }
 
+    @Test(arguments: [TransferCollision.skip, .keepBoth]) func moveMergesAndRemovesOnlyEmptyFolders(collision: TransferCollision) async throws {
+        let (root, source, target, model) = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        func write(_ text: String, _ base: URL, _ path: String) throws {
+            let file = base.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: file)
+        }
+        for path in ["album/a.txt", "album/sub/deep/b.txt", "album/only/new.txt"] { try write("new", source, path) }
+        for path in ["album/a.txt", "album/sub/deep/kept.txt"] { try write("old", target, path) }
+        for base in [source, target] {
+            try FileManager.default.createDirectory(at: base.appendingPathComponent("album/empty"), withIntermediateDirectories: false)
+        }
+        model.startMergingTransfer([source.appendingPathComponent("album")], to: target, kind: .move, collision: collision)
+        #expect(await waitFor { model.transferHistory.count == 2 && !model.busy && model.mergingFolders.isEmpty })
+        func exists(_ base: URL, _ path: String) -> Bool { FileOperations.exists(base.appendingPathComponent(path)) }
+        #expect(exists(target, "album/sub/deep/b.txt") && exists(target, "album/sub/deep/kept.txt") && exists(target, "album/only/new.txt"))
+        #expect(try String(contentsOf: target.appendingPathComponent("album/a.txt"), encoding: .utf8) == "old")
+        #expect(exists(target, "album/a (2).txt") == (collision == .keepBoth))
+        #expect(exists(source, "album/a.txt") == (collision == .skip) && exists(source, "album") == (collision == .skip))
+        #expect(!exists(source, "album/sub") && !exists(source, "album/empty"))
+        #expect(model.alertMessage == nil)
+    }
+
+    @Test func removedMoveBatchKeepsItsFilesAndTheRestIsCleanedUp() async throws {
+        let (root, source, target, model) = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        for base in [source, target] {
+            for path in ["album/one", "album/two"] {
+                try FileManager.default.createDirectory(at: base.appendingPathComponent(path), withIntermediateDirectories: true)
+            }
+        }
+        for path in ["album/one/a.txt", "album/two/b.txt"] { try Data(path.utf8).write(to: source.appendingPathComponent(path)) }
+        model.transferQueuePaused = true
+        model.startMergingTransfer([source.appendingPathComponent("album")], to: target, kind: .move, collision: .ask)
+        #expect(await waitFor { model.transferQueue.count == 2 })
+        let removed = try #require(model.transferQueue.first { $0.sources[0].lastPathComponent == "b.txt" })
+        model.removeQueuedTransfer(removed.id)
+        model.resumeTransfers()
+        #expect(await waitFor { !model.busy && model.transferQueue.isEmpty && model.mergingFolders.isEmpty })
+        #expect(await waitFor { !FileOperations.exists(source.appendingPathComponent("album/one")) })
+        #expect(FileOperations.exists(source.appendingPathComponent("album/two/b.txt")))
+        #expect(FileOperations.exists(target.appendingPathComponent("album/one/a.txt")))
+    }
+
     @Test func copyIntoTheSameFolderStillKeepsBoth() async throws {
         let (root, source, _, model) = try fixture()
         defer { try? FileManager.default.removeItem(at: root) }
         let folder = source.appendingPathComponent("album")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-        model.startCopy([folder], to: source, collision: .keepBoth)
+        model.startMergingTransfer([folder], to: source, kind: .copy, collision: .keepBoth)
         #expect(await waitFor { FileOperations.exists(source.appendingPathComponent("album (2)")) && !model.busy })
     }
 
