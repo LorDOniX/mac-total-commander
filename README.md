@@ -86,7 +86,7 @@ Skripty ukládají build a cache do `.build`. Pokud Xcode nemá volitelný kompi
 | Shift+šipky nahoru/dolů | Označit/odznačit a posunout kurzor |
 | Shift+Home / Shift+End | Označit/odznačit po začátek / konec seznamu |
 | Home, End, Page Up, Page Down | Posun kurzoru |
-| Shift+F6 | Přejmenování |
+| Shift+F6 | Přejmenování přímo v seznamu, označený je název bez přípony; Enter potvrdí, Esc nebo kliknutí jinam zruší. V zobrazení ikon se otevře dialog |
 | Option+F5 / Option+F9 | Zabalit / rozbalit archiv |
 | Option+F7 | Hledání v podsložkách |
 | Ctrl+Page Up / Ctrl+Page Down | Nadřazená složka / otevřít složku nebo archiv |

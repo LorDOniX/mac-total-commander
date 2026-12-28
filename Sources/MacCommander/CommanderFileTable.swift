@@ -201,6 +201,8 @@ struct CommanderFileTable: NSViewRepresentable {
         } else {
             for url in changedSizes { coordinator.reloadFolderSize(url, column: "size") }
         }
+        tab.renameInList = { [weak coordinator] in coordinator?.beginRename($0) == true }
+        coordinator.placeRenameField()
         let rows = coordinator.cursorRows
         // Activation can redraw SwiftUI before AppKit finishes a mouse selection.
         if (!table.isHandlingMouse || changedDirectory) && table.selectedRowIndexes != rows {
@@ -237,6 +239,7 @@ struct CommanderFileTable: NSViewRepresentable {
     @MainActor final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate, NSDraggingSource {
         var owner: CommanderFileTable
         weak var table: FileListTable?
+        weak var renameField: InlineRenameField?
         var entries: [FileEntry] = []
         var listingRevision: UUID?
         var directory: URL?

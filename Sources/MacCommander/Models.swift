@@ -149,6 +149,8 @@ final class FolderTab: Identifiable {
     var sort: SortField = .name
     var ascending = true
     var iconView = false
+    /// Opens the editor on a row of the visible list.
+    @ObservationIgnored var renameInList: ((FileEntry) -> Bool)?
     var folderTreeVisible = false
     private(set) var recursiveFiles = false
     private(set) var recursiveSkipped = 0
@@ -874,8 +876,14 @@ final class CommanderModel {
     }
 
     func rename() {
-        guard !busy, tab.remote?.isReadOnly != true, let item = cursorEntry,
-              let name = prompt("Přejmenovat", detail: item.url.path, initial: item.name, action: "Přejmenovat") else { return }
+        guard !busy, tab.remote?.isReadOnly != true, let item = cursorEntry else { return }
+        if !tab.iconView, tab.renameInList?(item) == true { return }
+        guard let name = prompt("Přejmenovat", detail: item.url.path, initial: item.name, action: "Přejmenovat") else { return }
+        rename(item, to: name)
+    }
+
+    func rename(_ item: FileEntry, to name: String) {
+        guard !busy else { message = "Probíhá jiná operace, název se nezměnil."; return }
         if let remote = tab.remote {
             tab.pendingCursor = item.url.deletingLastPathComponent().appendingPathComponent(name)
             run("Přejmenování na serveru") {
