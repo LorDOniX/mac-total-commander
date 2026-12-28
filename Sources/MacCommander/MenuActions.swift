@@ -3,6 +3,11 @@ import CommanderCore
 
 enum ParentTarget { case current, other, both }
 
+extension NSPasteboard.PasteboardType {
+    /// Marks files that a paste moves.
+    static let commanderCut = Self("cz.makudera.maccommander.cut")
+}
+
 @MainActor extension CommanderModel {
     func handleTextShortcut(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
@@ -78,25 +83,53 @@ enum ParentTarget { case current, other, both }
     func copyFiles() {
         if let editor = focusedTextEditor { editor.copy(nil); return }
         guard tab.remote == nil, !selected.isEmpty else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.writeObjects(selected.map { $0.url as NSURL })
-        // Text editors get the paths.
-        NSPasteboard.general.addTypes([.string], owner: nil)
-        NSPasteboard.general.setString(selected.map(\.url.path).joined(separator: "\n"), forType: .string)
+        writeFiles(to: .general)
         message = "Soubory zkopírovány do schránky"
     }
 
-    func clipboardFiles() -> [URL] {
-        (NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+    func cutFiles() {
+        if let editor = focusedTextEditor { editor.cut(nil); return }
+        if let terminal, NSApp.keyWindow?.firstResponder === terminal.view { return }
+        guard !selected.isEmpty else { return }
+        guard tab.remote == nil else { message = "Vyjmutí funguje jen v místní složce. Pro přesun použijte F6."; return }
+        writeFiles(to: .general, cut: true)
+        message = "Soubory vyjmuty, vložením se přesunou"
+    }
+
+    func writeFiles(to pasteboard: NSPasteboard, cut: Bool = false) {
+        pasteboard.clearContents()
+        pasteboard.writeObjects(selected.map { $0.url as NSURL })
+        // Text editors get the paths.
+        pasteboard.addTypes([.string], owner: nil)
+        pasteboard.setString(selected.map(\.url.path).joined(separator: "\n"), forType: .string)
+        if cut {
+            pasteboard.addTypes([.commanderCut], owner: nil)
+            pasteboard.setData(Data(), forType: .commanderCut)
+        }
+    }
+
+    func clipboardFiles(in pasteboard: NSPasteboard = .general) -> [URL] {
+        (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
     }
 
     func pasteFiles() {
         if let editor = focusedTextEditor { editor.paste(nil); return }
+        pasteFiles(from: .general)
+    }
+
+    func pasteFiles(from pasteboard: NSPasteboard) {
         guard canAddTransfer else { return }
-        let sources = clipboardFiles()
+        let sources = clipboardFiles(in: pasteboard)
         guard !sources.isEmpty else { message = "Ve schránce nejsou soubory."; return }
         let destination = tab.directory
-        copyFiles(sources, to: destination)
+        guard pasteboard.types?.contains(.commanderCut) == true else { copyFiles(sources, to: destination); return }
+        guard tab.remote == nil else { message = "Vyjmuté soubory lze vložit jen do místní složky. Pro přesun použijte F6."; return }
+        // Items already in the destination stay where they are.
+        let folder = destination.resolvingSymlinksInPath().path
+        let moved = sources.filter { $0.deletingLastPathComponent().resolvingSymlinksInPath().path != folder }
+        guard !moved.isEmpty else { message = "Vyjmuté soubory už v této složce jsou."; return }
+        startMergingTransfer(moved, to: destination, kind: .move, collision: .ask)
+        pasteboard.clearContents()
     }
 
     func copyNames(baseName: Bool = false) {

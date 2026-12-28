@@ -134,6 +134,7 @@ Skripty ukládají build a cache do `.build`. Pokud Xcode nemá volitelný kompi
 | Cmd+Delete | Přesun do Koše |
 | Cmd+1 / Cmd+2 / Cmd+3 | Při kolizi přeskočit / ponechat obě / nahradit soubor |
 | Cmd+Option+1 / Cmd+Option+3 | Při kolizi přeskočit vše / nahradit vše |
+| Cmd+X / Cmd+V | Vyjmout soubory a složky a přesunout je do aktivní složky, jen mezi místními složkami; ve Finderu se vyjmuté soubory zkopírují |
 | Cmd+C / Cmd+V | Kopírovat/vložit soubory a složky, do textu se vloží jejich cesty; v textových polích zůstává standardní textové chování |
 | Cmd+A / Cmd+Shift+A | Označit vše / odznačit vše |
 | Cmd+Option+C / Cmd+Option+Shift+C | Kopírovat názvy / názvy bez přípony |

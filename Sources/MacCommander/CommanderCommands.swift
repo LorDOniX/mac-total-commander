@@ -20,7 +20,7 @@ struct CommanderCommands: Commands {
         CommandGroup(replacing: .printItem) {}
         // Copy, Paste and Select All have their shortcuts in Mark, which also serve text fields.
         CommandGroup(replacing: .pasteboard) {
-            Button("Cut") { sendToResponder("cut:") }.keyboardShortcut("x")
+            Button("Cut") { model.cutFiles() }.keyboardShortcut("x")
             Button("Copy") { sendToResponder("copy:") }
             Button("Paste") { sendToResponder("paste:") }
             Button("Delete") { sendToResponder("delete:") }

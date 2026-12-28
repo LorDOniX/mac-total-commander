@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import CommanderCore
 import Testing
@@ -247,6 +248,29 @@ struct TransferQueueTests {
         #expect(await waitFor { !FileOperations.exists(source.appendingPathComponent("album/one")) })
         #expect(FileOperations.exists(source.appendingPathComponent("album/two/b.txt")))
         #expect(FileOperations.exists(target.appendingPathComponent("album/one/a.txt")))
+    }
+
+    @Test(arguments: [true, false]) func pasteMovesOnlyCutFiles(cut: Bool) async throws {
+        let (root, source, target, model) = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        model.activeLeft = true
+        model.tab.refresh(showHidden: false)
+        #expect(await waitFor { !model.tab.loading })
+        model.tab.selection = Set(model.tab.visibleEntries.filter { $0.name == "first.txt" }.map(\.url))
+        model.writeFiles(to: pasteboard, cut: cut)
+        #expect(pasteboard.string(forType: .string)?.hasSuffix("/first.txt") == true)
+        if cut {
+            model.pasteFiles(from: pasteboard)
+            #expect(!model.busy && model.clipboardFiles(in: pasteboard).count == 1)
+        }
+        model.activeLeft = false
+        model.pasteFiles(from: pasteboard)
+        #expect(await waitFor { model.transferHistory.count == 1 && !model.busy })
+        #expect(FileOperations.exists(target.appendingPathComponent("first.txt")))
+        #expect(FileOperations.exists(source.appendingPathComponent("first.txt")) == !cut)
+        #expect(model.clipboardFiles(in: pasteboard).isEmpty == cut)
     }
 
     @Test func copyIntoTheSameFolderStillKeepsBoth() async throws {
