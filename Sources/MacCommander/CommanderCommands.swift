@@ -102,6 +102,7 @@ struct CommanderCommands: Commands {
             Button(model.preferences.menuLabel("Copy…", for: .copy)) { model.transfer(.copy) }.disabled(!model.canTransferSelection || model.selected.isEmpty)
             Button(model.preferences.menuLabel("Move…", for: .move)) { model.transfer(.move) }.disabled(!model.canTransferSelection || model.selected.isEmpty)
             Button(model.preferences.menuLabel("Move to Trash…", for: .trash)) { model.trash() }.keyboardShortcut(.delete).disabled(model.busy || model.selected.isEmpty)
+            Button("Delete permanently… · Shift+F8") { model.deletePermanently() }.disabled(model.busy || model.selected.isEmpty || model.tab.remote != nil)
             Button(model.preferences.menuLabel("Refresh", for: .refresh)) { model.refreshAll() }.keyboardShortcut("r", modifiers: [.command, .shift])
         }
         Button("Operation history…") { model.operationHistory = OperationLog.load(); model.showOperationHistory = true }

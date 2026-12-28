@@ -331,6 +331,7 @@ struct CommanderView: View {
         switch (flags, keyCode) {
         case (.shift, 97): FileCommand.rename.perform(in: model)
         case (.shift, 96): model.transfer(.copy, inSameFolder: true)
+        case (.shift, 100): model.deletePermanently()
         case (.shift, 118): model.newTextFile()
         case (.command, 123), (.command, 124): model.openCursorInOtherPanel()
         case (.option, 122): model.showDriveMenu(left: true)

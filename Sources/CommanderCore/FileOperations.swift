@@ -80,6 +80,28 @@ public enum FileOperations {
         return report
     }
 
+    /// Removes items past the Trash, a symbolic link without its target.
+    public static func delete(_ sources: [URL]) -> OperationReport {
+        delete(sources, volumes: FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil) ?? [])
+    }
+
+    static func delete(_ sources: [URL], volumes: [URL]) -> OperationReport {
+        var report = OperationReport()
+        let mounts = volumes.map { $0.resolvingSymlinksInPath().path }
+        for source in sources {
+            do {
+                // Removing a mount point would erase the whole disk behind it.
+                let path = source.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(source.lastPathComponent).path
+                guard !mounts.contains(where: { $0 == path || $0.hasPrefix(path + "/") }) else {
+                    throw CommanderError.message("Je to připojený disk nebo ho obsahuje, trvale smazat nejde.")
+                }
+                try fm.removeItem(at: source)
+                report.completed.append(source)
+            } catch { report.failures.append("\(source.lastPathComponent): \(error.localizedDescription)") }
+        }
+        return report
+    }
+
     public static func zip(_ sources: [URL], to target: URL) throws {
         try pack(sources, to: target, format: .zip)
     }

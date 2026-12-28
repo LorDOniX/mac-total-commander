@@ -229,4 +229,37 @@ struct FileOperationsTests {
             #expect(try DirectoryReader.directory(at: "z-folder", relativeTo: root) == root.appendingPathComponent("z-folder"))
         }
     }
+
+    @Test func deleteRemovesItemsButNotLinkTargetsAndReportsFailures() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("commander-delete-\(UUID().uuidString)")
+        try fm.createDirectory(at: root.appendingPathComponent("folder/sub"), withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        func url(_ name: String) -> URL { root.appendingPathComponent(name) }
+        for name in ["folder/sub/a.txt", "target.txt", "locked.txt", "kept.txt"] { try Data("x".utf8).write(to: url(name)) }
+        try fm.createSymbolicLink(at: url("link"), withDestinationURL: url("target.txt"))
+        try fm.setAttributes([.immutable: true], ofItemAtPath: url("locked.txt").path)
+        defer { try? fm.setAttributes([.immutable: false], ofItemAtPath: url("locked.txt").path) }
+
+        let report = FileOperations.delete(["folder", "locked.txt", "link"].map(url))
+        #expect(report.completed.map(\.lastPathComponent) == ["folder", "link"])
+        #expect(report.failures.count == 1 && report.failures[0].hasPrefix("locked.txt"))
+        #expect(try fm.contentsOfDirectory(atPath: root.path).sorted() == ["kept.txt", "locked.txt", "target.txt"])
+    }
+
+    @Test func deleteRefusesFoldersWithAMountedDisk() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("commander-mount-\(UUID().uuidString)")
+        let disk = root.appendingPathComponent("Volumes/Disk")
+        try fm.createDirectory(at: disk, withIntermediateDirectories: true)
+        try fm.createDirectory(at: root.appendingPathComponent("Volumes/Disk 2"), withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        try Data("x".utf8).write(to: disk.appendingPathComponent("a.txt"))
+        for source in [disk, root.appendingPathComponent("Volumes")] {
+            #expect(FileOperations.delete([source], volumes: [URL(fileURLWithPath: "/"), disk]).failures.count == 1)
+        }
+        #expect(fm.fileExists(atPath: disk.appendingPathComponent("a.txt").path))
+        let other = FileOperations.delete([root.appendingPathComponent("Volumes/Disk 2"), disk.appendingPathComponent("a.txt")], volumes: [disk])
+        #expect(other.completed.count == 2 && other.failures.isEmpty)
+    }
 }

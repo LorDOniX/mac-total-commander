@@ -732,7 +732,7 @@ final class CommanderModel {
         return alert.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
     }
 
-    func confirm(_ title: String, detail: String, action: String, destructive: Bool = false) -> Bool {
+    func confirm(_ title: String, detail: String, action: String, destructive: Bool = false, cancelByDefault: Bool = false) -> Bool {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = detail
@@ -740,6 +740,20 @@ final class CommanderModel {
         alert.addButton(withTitle: action)
         alert.addButton(withTitle: "Zrušit")
         if destructive { alert.buttons[0].hasDestructiveAction = true }
+        if cancelByDefault {
+            // Return cancels, the invisible button does the same for Escape.
+            let cancel = alert.buttons[1]
+            alert.buttons[0].keyEquivalent = ""
+            cancel.keyEquivalent = "\r"
+            let escape = NSButton(title: "", target: cancel, action: #selector(NSButton.performClick(_:)))
+            escape.frame = .zero
+            escape.isTransparent = true
+            escape.refusesFirstResponder = true
+            escape.setAccessibilityElement(false)
+            escape.keyEquivalent = "\u{1b}"
+            alert.accessoryView = escape
+            alert.window.initialFirstResponder = cancel
+        }
         return alert.runModal() == .alertFirstButtonReturn
     }
 
@@ -908,6 +922,17 @@ final class CommanderModel {
         guard confirm("Přesunout do Koše?", detail: "Vybrané položky: \(sources.count)\n\n" + sources.prefix(8).map(\.lastPathComponent).joined(separator: "\n"), action: "Do Koše", destructive: true) else { return }
         tab.saveSelection()
         run("Přesun do Koše") { FileOperations.trash(sources) }
+    }
+
+    func deletePermanently() {
+        guard tab.remote == nil else { trash(); return }
+        guard !busy, !selected.isEmpty else { return }
+        let sources = selected.map(\.url)
+        let names = sources.prefix(8).map(\.lastPathComponent) + (sources.count > 8 ? ["…"] : [])
+        guard confirm("Trvale smazat?", detail: "Položky se smažou mimo Koš a nepůjde je vrátit. Vybrané položky: \(sources.count)\n\n" + names.joined(separator: "\n"),
+                      action: "Trvale smazat", destructive: true, cancelByDefault: true) else { return }
+        tab.saveSelection()
+        run("Trvalé smazání") { FileOperations.delete(sources) }
     }
 
     var canPackArchives: Bool { !busy && tab.remote == nil && other.current.remote == nil && !selected.isEmpty }

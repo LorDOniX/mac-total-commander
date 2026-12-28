@@ -466,6 +466,7 @@ struct CommanderFileTable: NSViewRepresentable {
                 add(model.preferences.menuLabel("Přejmenovat…", for: .rename), "rename", enabled: FileCommand.rename.enabled(in: model))
                 add("Hromadně přejmenovat…", "batchRename", enabled: !model.busy && owner.tab.remote == nil)
                 add(owner.tab.remote == nil ? model.preferences.menuLabel("Do Koše…", for: .trash) : model.preferences.menuLabel("Smazat ze serveru…", for: .trash), "trash", enabled: FileCommand.trash.enabled(in: model))
+                if owner.tab.remote == nil { add("Trvale smazat… · Shift+F8", "delete", enabled: FileCommand.trash.enabled(in: model)) }
                 menu.addItem(.separator())
                 add("Kopírovat cesty", "paths")
                 add("Ukázat ve Finderu", "finder", enabled: owner.tab.remote == nil)
@@ -493,6 +494,7 @@ struct CommanderFileTable: NSViewRepresentable {
             case "rename": model.rename()
             case "batchRename": model.showBatchRename()
             case "trash": model.trash()
+            case "delete": model.deletePermanently()
             case "paths": model.copyPaths()
             case "finder": NSWorkspace.shared.activateFileViewerSelecting(model.selected.map(\.url))
             case "folder": model.newItem(directory: true)
